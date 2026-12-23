@@ -4,18 +4,20 @@
 # c6x_x, and crucially NO R5F/C66/A72 toolchains). It compiles, with cl7x only:
 #   - our 4 firmware sources (src/) + 2 single-file SDK helpers (ti_mem_manager.c, ipc_trace.c)
 #   - the exact C71/FreeRTOS app_utils sources concerto would pick (-> a small archive)
+#   - src/ow_sciclient_abi3.c: TI's sciclient.c with the expected TISCI ABI major lowered to 3
+#     (the board's stock boot firmware is ABI 3.1) -- replaces that one member of sciclient.ae71
 # and links them against the SDK's PREBUILT libs (CSL, udma, dmautils, sciclient, osal, FreeRTOS
 # kernel, mmalib, TIDL) + our two linker scripts. Result: the same firmware concerto produces.
 #
 # USAGE (x86_64 Linux host with the TI PSDK + C7000 CGT installed):
-#     make -C tidl/ow/ PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-10_01_00_04
+#     make -C tidl/ow/ PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04
 #   or edit the PSDK/CGT defaults below, then:  make -C tidl/ow/
 # Output: tidl/ow/firmware/vx_app_rtos_linux_c7x_1.out  (stripped). Deploy on the board with
 # 'make -C tidl/ow install' -- symlinks the committed prebuilt as j7-c71_0-fw (no host build needed).
 
 # ── EDIT THESE (or pass on the command line / environment) ──────────────────────────────────────
-PSDK ?= $(HOME)/psdk-rtos/ti-processor-sdk-rtos-j721e-evm-10_01_00_04
-CGT  ?= $(HOME)/ti/ti-cgt-c7000_4.1.0.LTS
+PSDK ?= $(HOME)/ti-11.02/psdk-rtos/ti-processor-sdk-rtos-j721e-evm-11_02_02_04
+CGT  ?= $(HOME)/ti-11.02/ti/ti-cgt-c7000_5.0.0.LTS
 
 # ── derived ─────────────────────────────────────────────────────────────────────────────────────
 HERE   := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
@@ -29,13 +31,13 @@ AR7X   := $(CGT)/bin/ar7x
 STRIP  := $(CGT)/bin/strip7x
 
 TIDL   := $(PSDK)/c7x-mma-tidl
-PDK    := $(PSDK)/pdk_jacinto_10_01_00_25/packages
-MMALIB := $(PSDK)/mmalib_10_01_00_05
+PDK    := $(PSDK)/pdk_jacinto_11_02_02_10/packages
+MMALIB := $(PSDK)/mmalib_11_02_00_11
 AU     := $(PSDK)/app_utils
 
 # ── compile flags (verbatim from the concerto build) ────────────────────────────────────────────
 DEFS := -DSOC_J721E -DC7X_FAMILY -DCPU_c7x_1 -DFREERTOS -DJ721E -DC71=C71 \
-        -DTARGET_NUM_CORES=1 -DTARGET_ARCH=64 -DARCH_64 -DDSP -DTARGET_BUILD=1 -DNDEBUG
+        -DTARGET_NUM_CORES=1 -DTARGET_ARCH=64 -DARCH_64 -DDSP -DTARGET_BUILD=1 -DNDEBUG -DPDK
 CFLAGS := --abi=eabi --gcc --gen_func_subsections --opt_level=3 --gen_opt_info=2 \
           --silicon_version=7100 --silicon_errata_i2117 --advice:performance=none \
           --emit_warnings_as_errors --diag_suppress=10063
@@ -45,7 +47,7 @@ IDIRS := \
   -I"$(PSDK)/tiovx/include" -I"$(PSDK)/tiovx/kernels/include" -I"$(PSDK)/tiovx/utils/include" \
   -I"$(PSDK)/tiovx/kernels_j7/include" \
   -I"$(TIDL)/arm-tidl/tiovx_kernels/include" -I"$(TIDL)/arm-tidl/rt/inc" \
-  -I"$(TIDL)/ti_dl/inc" -I"$(TIDL)/ti_dl/custom" -I"$(TIDL)/arm-tidl/rt/test/src" \
+  -I"$(TIDL)/ti_dl/inc" -I"$(TIDL)/ti_dl/custom" -I"$(TIDL)/ti_dl/algo/inc" -I"$(TIDL)/arm-tidl/rt/test/src" \
   -I"$(PSDK)/ivision" -I"$(CGT)/include" \
   -I"$(PDK)" -I"$(PDK)/ti/osal" -I"$(PDK)/ti/drv" -I"$(PDK)/ti/drv/udma" -I"$(PDK)/ti/csl/arch/c7x" \
   -I"$(PDK)/ti/kernel/freertos/FreeRTOS-LTS/FreeRTOS-Kernel/include" \
@@ -59,7 +61,7 @@ IDIRS := \
   -I"$(PSDK)/vision_apps/platform/j721e/rtos/c7x_1"
 
 # ── firmware objects: our 3 vendored sources + 2 single-file SDK helpers ─────────────────────────
-OBJS := $(addprefix $(BUILD)/, main.obj ow_c7x_tidl.obj tidl_rt.obj ti_mem_manager.obj ipc_trace.obj)
+OBJS := $(addprefix $(BUILD)/, main.obj ow_c7x_tidl.obj tidl_rt.obj ti_mem_manager.obj ipc_trace.obj ow_sciclient_abi3.obj)
 vpath %.c $(SRC) $(TIDL)/arm-tidl/rt/test/src $(PSDK)/vision_apps/platform/j721e/rtos
 
 # ── app_utils: the exact C71/FreeRTOS source set the .map proves is linked -> a tiny archive ─────
@@ -89,7 +91,7 @@ SEARCH := \
   --search_path="$(CGT)/lib"
 LIBS := \
   --library=common_C7100.lib --library=mmalib_C7100.lib --library=mmalib_cn_C7100.lib \
-  --library=tidl_algo.lib --library=tidl_priv_algo.lib --library=tidl_obj_algo.lib \
+  --library=tidl_algo.lib --library=tidl_kernels.lib --library=tidl_priv.lib --library=tidl_ref.lib \
   --library=tidl_custom.lib \
   --library=ti.osal.ae71 --library=ipc.ae71 --library=dmautils.ae71 --library=sciclient.ae71 \
   --library=udma.ae71 --library=ti.kernel.freertos.ae71 --library=ti.csl.ae71 \

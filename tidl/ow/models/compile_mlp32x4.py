@@ -16,6 +16,11 @@ opts = {
     "debug_level": 1,
     "advanced_options:calibration_frames": 8,
     "advanced_options:calibration_iterations": 8,
+    # Required from edgeai-tidl-tools 11.02: without the data-convert layers the quantized
+    # run fails in calibration ("Invalid Error Type ... TIDLRT_invoke failed") and the
+    # artifacts give all-zero output. 3 = convert at both input and output, so the net's
+    # I/O stays float, which is what the fleet-free firmware binds.
+    "advanced_options:add_data_convert_ops": 3,
 }
 so = rt.SessionOptions(); so.log_severity_level = 1
 sess = rt.InferenceSession(mp, providers=["TIDLCompilationProvider", "CPUExecutionProvider"],

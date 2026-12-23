@@ -94,10 +94,11 @@
 #include "tidl_custom.h"
 #include "tidl_tb_utils.h"
 extern void Cache_wbInvAll(void); /*OW cache flush decl*/
+#include "tidl_forceNegativeTest.h"   /* openWearable: was ../../algo/inc/ (file is vendored) */
 
 #if defined(MCU_PLUS_SDK)
 #include <drivers/hw_include/cslr_soc.h>
-#else
+#elif !defined(MCU_SDK)
 #include <ti/csl/soc.h>
 #endif
 
@@ -128,7 +129,7 @@ extern int gWriteStaticBins;
 extern int currentNetwork;
 
 /* Ideally shall use the TIDLVprintf */
-int tidl_tb_printf(int traceLevel, const char *format, ...);
+int32_t tidl_tb_printf(int8_t traceLevel, const char *format, ...);
 int32_t tidltb_getDatElementSize(int32_t elementType);
 const sTIDL_DataParams_t *tidl_getDataBufDims(const sTIDL_Network_t *net, int32_t dataBuffId);
 
@@ -167,13 +168,13 @@ void aligned_free(void *p)
       }
 
 #if (HOST_EMULATION)
-  #if defined (__C7100__) || defined (__C7120__) || defined (__C7504__)  || defined (__C7524__)
+  #if defined (__C7100__) || defined (__C7120__) || defined (__C7504__)  || defined (__C7524__) || defined (__C7604__)
     #include <c7x.h>
   #endif /* __C7100__ */
   #define _TSC_read() //
   #include <time.h>
 #else
-  #if defined (__C7100__) || defined (__C7120__) || defined (__C7504__)   || defined (__C7524__)
+  #if defined (__C7100__) || defined (__C7120__) || defined (__C7504__)   || defined (__C7524__) || defined (__C7604__)
     #include <c7x.h>
   #endif /* __C7100__ */
   #define _TSC_read() __TSC;
@@ -327,7 +328,7 @@ TIMemObject memObj_DMEM0;
 TIMemObject memObj_DMEM1;
 TIMemObject memObj_SARAM0;
 TIMemObject memObj_EXTMEM;
-extern void* tidltb_alignMalloc(int32_t size, int32_t alignment);
+extern void* tidltb_alignMalloc(size_t size, int32_t alignment);
 
 extern void tidltb_alignFree(void * ptr);
 
@@ -446,6 +447,7 @@ int32_t TIDLRT_setTensorDefault(sTIDLRT_Tensor_t *tensor)
     tensor->pitch[TIDL_CHANNEL_PITCH] = -1;
     tensor->pitch[TIDL_DIM1_PITCH]    = -1;
     tensor->pitch[TIDL_DIM2_PITCH]    = -1;
+    tensor->pitch[TIDL_LINE_PITCH]    = -1;
     tensor->padValues[0] = 0;
     tensor->padValues[1] = 0;
     tensor->padValues[2] = 0;
@@ -453,6 +455,8 @@ int32_t TIDLRT_setTensorDefault(sTIDLRT_Tensor_t *tensor)
     tensor->dimValues[TIDL_DIM_WIDTH]   = -1;
     tensor->dimValues[TIDL_DIM_HEIGHT]  = -1;
     tensor->dimValues[TIDL_DIM_NUMCH]   = -1;
+    tensor->dimValues[TIDL_DIM_DIM2]   = -1;
+    tensor->dimValues[TIDL_DIM_DIM1]   = -1;
     tensor->dimValues[TIDL_DIM_BATCH]   = -1;
     tensor->bufferSize = -1;
 
@@ -818,8 +822,8 @@ static int32_t tidl_genCompStaticOutput(sTIDL_IOBufDesc_t * ioPrms, IVISION_BufD
   for(i = 0; i < ioPrms->numOutputBuf; i++)
   {
     elementSizeBytes  = tidltb_getDatElementSize(ioPrms->outElementType[i]);
-    outBufSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * ioPrms->outDIM2[i] * ioPrms->outDIM1[i] * elementSizeBytes;
-   // printf("IV Buffer %d : C = %d CPITCH + %d\n",ioPrms->inChannelPitch[i],ioPrms->inNumChannels[i]);
+    outBufSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * ioPrms->outDIM2[i] * ioPrms->outDIM1[i] * ioPrms->outNumBatches[i] * elementSizeBytes;
+  //  printf("outBufSize = %d C = %d CPITCH = %d\n",outBufSize,ioPrms->outChannelPitch[i],ioPrms->outNumChannels[i]);
     totalSize += outBufSize;
   }
 #if (!BUILD_WITH_STATIC_ARRAYS)
@@ -831,13 +835,25 @@ static int32_t tidl_genCompStaticOutput(sTIDL_IOBufDesc_t * ioPrms, IVISION_BufD
     outPtr = (uint8_t *)malloc(totalSize);
     TIDLTB_ASSERT_EXIT(outPtr != NULL);
     tensorOffset = 0;
-    for (i = 0; i < ioPrms->numInputBuf; i++)
+    for (i = 0; i < ioPrms->numOutputBuf; i++)
     {
       void * ivPtr = BufDescList[i].bufPlanes[0].buf;//Ivision Pointer is set at this point
-      elementSizeBytes  = tidltb_getDatElementSize(ioPrms->inElementType[i]);
-      tensorSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * elementSizeBytes;
+      elementSizeBytes  = tidltb_getDatElementSize(ioPrms->outElementType[i]);
+      tensorSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * ioPrms->outDIM2[i] * ioPrms->outDIM1[i] * ioPrms->outNumBatches[i] * elementSizeBytes;
       memcpy(outPtr + tensorOffset, ivPtr, tensorSize);
       tensorOffset += tensorSize;
+      // uint8_t * finalPtr = (uint8_t *)(ivPtr);
+      // int j,k,l;
+      // for(j = 0; j < ioPrms->outNumBatches[i]*ioPrms->outDIM1[i]*ioPrms->outDIM2[i]*ioPrms->outNumChannels[i]; j++)
+      // {
+      //   for(k = 0; k < ioPrms->outHeight[i]; k++)
+      //   {
+      //     for(l = 0; l < ioPrms->outWidth[i]; l++){
+      //       printf("%d ",finalPtr[j*ioPrms->outChannelPitch[i] + k*ioPrms->outHeight[i] + l]);
+      //     }
+      //   }
+      //   printf("\n\n");
+      // }
     }
     //Depricate old method.
     //tidl_writeAsStaticArray((uint8_t *)outPtr, (int8_t *)"./tidl_tb_pOutx_tensor", tensorOffset, "tidl_tb_pOutx_tensor", "tidl_tb_pOutx_tensor", 1U, 0);
@@ -858,19 +874,42 @@ static int32_t tidl_genCompStaticOutput(sTIDL_IOBufDesc_t * ioPrms, IVISION_BufD
   tidl_tb_printf(0, "Starting out comparison Output Tensors : %d\n",ioPrms->numOutputBuf);
   tensorOffset = 0;
   int32_t status = 10;
+  printf("Number of Output Buffers = %d\n",ioPrms->numOutputBuf);
   for (i = 0; i < ioPrms->numOutputBuf; i++)
   {
-    elementSizeBytes  = tidltb_getDatElementSize(ioPrms->inElementType[i]);
-    tensorSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * elementSizeBytes;
+    elementSizeBytes  = tidltb_getDatElementSize(ioPrms->outElementType[i]);
+    tensorSize = ioPrms->outChannelPitch[i] * ioPrms->outNumChannels[i] * ioPrms->outDIM2[i] * ioPrms->outDIM1[i] * ioPrms->outNumBatches[i] * elementSizeBytes;
     void * ivPtr = BufDescList[i].bufPlanes[0].buf; //OUTPTR GENERATED BY NW
     int32_t localOffset = tidl_getStaticOffset(tidl_tb_pOutx_tensor); //To jump to a particular n/w's data.
+    printf("Offset = %d, outChannelPitch = %d, outNumChannels = %d, elementSizeBytes = %d\n",localOffset,ioPrms->outChannelPitch[i],ioPrms->outNumChannels[i],elementSizeBytes);
     tidl_tb_printf(0, "Comparison  b/w %p (REF) and %p (GEN) for %d bytes\n",(tidl_tb_pOutx_tensor + tensorOffset + localOffset),ivPtr,tensorSize);
-    status = memcmp((void*)(tidl_tb_pOutx_tensor + tensorOffset + localOffset),ivPtr, tensorSize);
+    int k,b,d1,d2,ch;
+    int32_t channelOffset = 0;
+    for(b=0; b < ioPrms->outNumBatches[i]; b++){
+      for(d1=0; d1 < ioPrms->outDIM1[i]; d1++){
+        for(d2=0; d2 < ioPrms->outDIM2[i]; d2++){
+          for(ch=0; ch < ioPrms->outNumChannels[i]; ch++){
+            int32_t heightOffset = 0;
+            for(k=0; k < ioPrms->outHeight[i]; k++){
+              status = memcmp((void*)(tidl_tb_pOutx_tensor + tensorOffset + localOffset + channelOffset + heightOffset), (void*)((int8_t*)ivPtr + channelOffset + heightOffset), ioPrms->outWidth[i] * elementSizeBytes);
+              if(status != 0) break;
+              heightOffset += ioPrms->outWidth[i]*elementSizeBytes;
+            }
+            if(status != 0) break;
+            channelOffset += ioPrms->outChannelPitch[i] * elementSizeBytes;
+          }
+          if(status != 0) break;
+        }
+        if(status != 0) break;
+      }
+      if(status != 0) break;
+    }
+    // status = memcmp((void*)(tidl_tb_pOutx_tensor + tensorOffset + localOffset),ivPtr, tensorSize);
     if (status != 0)
     {
       isMatching = 0;
       gComparisonStatus = -1;
-      tidl_tb_printf( 0 , "Failure at position %d for tensor %d\n",status, i);
+      tidl_tb_printf( 0 , "Failure at Batch = %d, DIM1 = %d, DIM2 = %d, channel = %d, height = %d, for tensor %d\n",b,d1,d2,ch,k,i);
       break;
     }
 
@@ -879,7 +918,7 @@ static int32_t tidl_genCompStaticOutput(sTIDL_IOBufDesc_t * ioPrms, IVISION_BufD
     tidl_tb_printf(0,"TensorSize IN %d = %d\n",i,tensorSize);
   }
   if(status == 0)
-  tidl_tb_printf(1, "TIDL_DBUG_TRACE :  %s, %s, %d PASSED n", __FUNCTION__, __FILE__, __LINE__);
+  tidl_tb_printf(1, "TIDL_DBUG_TRACE :  %s, %s, %d PASSED \n", __FUNCTION__, __FILE__, __LINE__);
     gComparisonStatus = 1;
     isMatching = 1;
     tidl_tb_printf(0, "SUCCESSFUL COMPARISON!\n");
@@ -1130,14 +1169,28 @@ int32_t TIDLRT_create(sTIDLRT_Params_t *prms, void ** handle)
   createPrms->visionParams.cacheWriteBack   = NULL;
   createPrms->currLayersGroupId             = 1;
   createPrms->isInbufsPaded                 = 1;
+  if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_ALG_UTILS_FORCE_PREMPHNDLEDDR_NULL)
+  {
+    createPrms->isInbufsPaded                 = 0;
+  }
   createPrms->optimiseExtMem                = TIDL_OptimiseExtMemL1;
+  if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_ALG_INIT_FORCE_OPTEXTMEML1_NULL || \
+    prms->forceNegativeTest == TIDL_SAFETY_FLAG_DEVICE_UTILS_FORCE_OUITPUT_SIZE_INIT || \
+    prms->forceNegativeTest == TIDL_SAFETY_FLAG_DEVICE_UTILS_FORCE_OUITPUT_SIZE_ALLOC)
+  {
+    createPrms->optimiseExtMem                = TIDL_OptimiseExtMemL0;
+  }
   createPrms->flowCtrl                      = prms->flowCtrl;
+  createPrms->forceNegativeTest             = prms->forceNegativeTest;
   createPrms->reservedCtrl                  = reservedCtrl;
   createPrms->TIDLWriteBinToFile            = prms->TIDLWriteBinToFile;
   createPrms->TIDLReadBinFromFile           = prms->TIDLReadBinFromFile;
   createPrms->TIDL_CustomLayerProcess       = TIDL_customLayerProcess;
-
   createPrms->TIDLVprintf = tidl_tb_utils_printf;
+  if(createPrms->forceNegativeTest == TIDL_SAFETY_FLAG_ALLOC_FORCE_VPRINTF_NULL)
+  {
+    createPrms->TIDLVprintf = NULL;
+  }
 
 #if HOST_EMULATION
   createPrms->pFxnLock                      = NULL ;
@@ -1154,18 +1207,22 @@ int32_t TIDLRT_create(sTIDLRT_Params_t *prms, void ** handle)
   createPrms->traceLogLevel                 = prms->traceLogLevel;
   createPrms->traceWriteLevel               = prms->traceWriteLevel;
   createPrms->dumpNetInitBackupData         = prms->dumpNetInitBackupData;
+
   strncpy(createPrms->traceBaseName, prms->traceBaseName, TIDL_STRING_SIZE);
   createPrms->quantRangeExpansionFactor     = prms->quantRangeExpansionFactor;
   createPrms->quantRangeUpdateFactor        = prms->quantRangeUpdateFactor ;
   createPrms->maxPreEmptDelay               = prms->maxPreEmptDelay ;
   createPrms->udmaDrvObj                    = gUdmaDrvObjPtr;
+  if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_TIDLRT_UTILS_FORCE_DMACREATE_NULL)
+  {
+    createPrms->udmaDrvObj                    = NULL;//gUdmaDrvObjPtr;
+  }
   createPrms->targetPriority                = prms->targetPriority;
   createPrms->net = (sTIDL_Network_t *)prms->netPtr;
   if ((prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT) == TIDL_FLOW_CTRL_REF_STAT)
   {
     createPrms->net->dataFlowInfo = NULL;
   }
-
 
   numMemRec = TIDL_VISION_FXNS.ialg.algNumAlloc();
   memRec    = (IALG_MemRec *)malloc(numMemRec*sizeof(IALG_MemRec));
@@ -1205,6 +1262,10 @@ int32_t TIDLRT_create(sTIDLRT_Params_t *prms, void ** handle)
   }
   if(status == IALG_EOK)
   {
+    if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_TIDLRT_INIT_FORCE_TRACEBUF_NULL)
+    {
+      createPrms->TIDLVprintf = 0;
+    }
     /*-----------------------------------------------------------------
     Allocate memory for all the mem records
     Application has to implement the below function
@@ -1251,7 +1312,7 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
 {
 
   sTIDLRTTB_IntHandle_t *rtHandle = (sTIDLRTTB_IntHandle_t *)handle;
-  int32_t status = IALG_EOK, i;
+  int32_t status = IALG_EOK, i, j;
   int32_t frameIdx = 0;
   IM_Fxns *algHandle = rtHandle->algHandle;
   /*-----------------------------------------------------------------
@@ -1304,11 +1365,11 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
     inArgs.iVisionInArgs.size = sizeof(TIDL_InArgs);
     inArgs.iVisionInArgs.subFrameInfo = 0;
 #ifdef HOST_EMULATION
-    inArgs.enableLayerPerfTraces = 0;
+    inArgs.enableLayerPerfTraces = (prms->traceLogLevel > 0);;
 #else
     inArgs.enableLayerPerfTraces = (prms->traceLogLevel > 0);
 #endif
-    if(!(TIDL_FLOW_CTRL_REF_STAT & prms->flowCtrl))
+    if(!((prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT) || (prms->flowCtrl & TIDL_FLOW_CTRL_PERF_MODEL)))
     {
       if (rtHandle->procIdx == 0)
       {
@@ -1328,14 +1389,13 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
       tidl_tb_printf(0, " ..");
       rtHandle->procIdx++;
     }
-    else
+    else if(prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT)
     {
       /*Calibration progress:*/
       tidl_tb_progressBar((float)((float)(rtHandle->procIdx + 1)/gParams.numFrames));
       rtHandle->procIdx++;
     }
   }
-
   /* Copy TIDL RT Tensor to ivision Buffer */
   tidl_copyRTTensorToInBufs((const sTIDL_Network_t *)prms->netPtr, (sTIDL_IOBufDesc_t *)prms->ioBufDescPtr, in, inBufDesc);
   /*Function to set/generate static input buffers (Section in program) */
@@ -1358,12 +1418,30 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
       (*(volatile unsigned int*)0xb80000c0u)=0xf0f00001u; /*OW invoke probe pre-process*/
       Cache_wbInvAll(); /*OW cache flush: make CPU-written weights/input/TRs visible to the DRU*/
       tidl_write_frameHeader(frameIdx, 1);
-
-      
+      if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_TIDLRT_UTILS_FORCE_PROCCNT_TEST)
+      {
+        iterCount = 260; /* added this case to make process call count more than 256*/
+      }
       for ( iter = 0; iter < iterCount; iter++)
       {
         status = algHandle->ivision->algProcess((IVISION_Handle)algHandle,
                                                 &inBufs, &outBufs, (IVISION_InArgs *)&inArgs, (IVISION_OutArgs *)&outArgs);
+      }
+
+      for(i = 0; i < ioBufDescPtr->numOutputBuf; i++)
+      {
+        if( out[i]->isDynamic == 1 )
+        {
+          for (j = 0; j < TIDL_DIM_MAX; j++)
+          {
+            out[i]->dimValues[j] = outArgs.outDimValues[i][j];
+          }
+          out[i]->pitch[TIDL_LINE_PITCH]    = outArgs.outPitchValues[i][TIDL_LINE_PITCH];
+          out[i]->pitch[TIDL_CHANNEL_PITCH] = outArgs.outPitchValues[i][TIDL_CHANNEL_PITCH];
+          out[i]->pitch[TIDL_DIM2_PITCH]    = outArgs.outPitchValues[i][TIDL_DIM2_PITCH];
+          out[i]->pitch[TIDL_DIM1_PITCH]    = outArgs.outPitchValues[i][TIDL_DIM1_PITCH];
+          out[i]->pitch[TIDL_ROI_PITCH]     = outArgs.outPitchValues[i][TIDL_ROI_PITCH];
+        }
       }
       
       (*(volatile unsigned int*)0xb80000c4u)=0xf0f00002u; (*(volatile unsigned int*)0xb80000c8u)=(unsigned int)status; /*OW invoke probe post-process*/
@@ -1371,7 +1449,7 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
       tidl_write_frameHeader(frameIdx, 2);
 
       tidl_profileMarkerEnd();
-      if(!(TIDL_FLOW_CTRL_REF_STAT & prms->flowCtrl))
+      if(!((prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT) || (prms->flowCtrl & TIDL_FLOW_CTRL_PERF_MODEL)))
       {
         tidl_printProfileInfo();
       }
@@ -1402,6 +1480,49 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
     {
       tidl_copyOutBufsToRTTensor((sTIDL_IOBufDesc_t *)prms->ioBufDescPtr, out, outBufDesc, outArgs.scale);
     }
+    /*CONTROL CALL TESTING*/
+  if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_TIDLRT_UTILS_FORCE_CTRLCALL_TEST)
+  {
+    TIDL_controlGetArgs sOutParams;
+    TIDL_controlGetArgs sInParams;
+     int32_t statusControl = IALG_EOK;
+
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CMD_GET_C7X_PTRS, (IALG_Params *)&sInParams, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " GET CALLING CONTROL returned %d..\n", statusControl);
+
+    memcpy(&sInParams, &sOutParams, sizeof(TIDL_controlGetArgs));
+    
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CMD_SET_C7X_PTRS, (IALG_Params *)&sInParams, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " SET CALLING CONTROL returned %d..\n", statusControl);
+
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CODE_COVERAGE_UPLOAD, (IALG_Params *)&sInParams, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " LDRA_COVERAGE_UPLOAD CALLING CONTROL returned %d..\n", statusControl);
+
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CMD_GET_C7X_PTRS, (IALG_Params *)&sInParams, NULL);
+    tidl_tb_printf(2, " GET CONTROL with outparam null returned %d..\n", statusControl);
+
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CMD_SET_C7X_PTRS, NULL, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " SET CONTROL with inparam null returned %d..\n", statusControl);
+
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                        TIVX_TIDL_CODE_COVERAGE_UPLOAD + 1, NULL, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " CONTROL with inavlid cmd returned %d..\n", statusControl);
+
+    statusControl = algHandle->ivision->algControl(NULL,
+                        TIVX_TIDL_CODE_COVERAGE_UPLOAD, NULL, (IALG_Params *)&sOutParams);
+    tidl_tb_printf(2, " CONTROL with null handle returned %d..\n", statusControl);
+
+        /* CONTROL INIT */
+    statusControl = algHandle->ivision->algControl((IVISION_Handle)algHandle,
+                       TIVX_TIDL_CMD_INIT, NULL, NULL);
+     tidl_tb_printf(2, " CONTROL with Init cmd returned %d..\n", statusControl);
+  }
+
     frameIdx++;
     if ( frameIdx % 1000 == 0)
     {
@@ -1409,15 +1530,38 @@ int32_t TIDLRT_invoke(void *handle, sTIDLRT_Tensor_t *in[], sTIDLRT_Tensor_t *ou
     }
     tidl_wait_for_uc_end();
   }
-  
+
+  if (status == IALG_EOK)
+  {
+    /* Fill the performance modelling stats from outArgs into net structure for each layer */
+    if(prms->flowCtrl == TIDL_FLOW_CTRL_PERF_MODEL)
+    {
+      sTIDL_Network_t* net = rtHandle->createParams.net;
+      int32_t layerIdx;
+      int32_t profileIdx;
+      for(layerIdx = 0; layerIdx < net->numLayers; layerIdx++)
+      {
+        sTIDL_Layer_t* currLayer = &net->TIDLLayers[layerIdx];
+        for(profileIdx = TIDL_PROFILE_LAYER; profileIdx < TIDL_PROFILE_MAX; profileIdx++)
+        {
+          currLayer->profilePoints[profileIdx] = outArgs.metaDataLayer[layerIdx].profilePoint[profileIdx];
+        }
+        if(outArgs.metaDataLayer[layerIdx].layerExecId == -1)
+        {
+          currLayer->profilePoints[0] = 0xFFFFFFFFFFFFFFFFU;
+        }
+      }
+    }
+  }
+
 Exit:
-  if(!(TIDL_FLOW_CTRL_REF_STAT & prms->flowCtrl))
+  if(!((prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT) || (prms->flowCtrl & TIDL_FLOW_CTRL_PERF_MODEL)))
   {
     tidl_tb_printf(0, " ....");
   }
   tidl_FreeNetInputMem(ioBufDescPtr, inBufDesc);
   tidl_FreeNetOutputMem(ioBufDescPtr, outBufDesc);
-  if(!(TIDL_FLOW_CTRL_REF_STAT & prms->flowCtrl))
+  if(!((prms->flowCtrl & TIDL_FLOW_CTRL_REF_STAT) || (prms->flowCtrl & TIDL_FLOW_CTRL_PERF_MODEL)))
   {
     tidl_tb_printf(0, " .....");
   }
@@ -1429,28 +1573,32 @@ int32_t TIDLRT_delete(void *handle)
 {
   sTIDLRTTB_IntHandle_t * rtHandle = (sTIDLRTTB_IntHandle_t*)handle;
   int32_t  status = IALG_EOK;
-  IM_Fxns *algHandle = rtHandle->algHandle;
-  IALG_MemRec *memRec = rtHandle->memRec;
-  int32_t numMemRec = TIDL_VISION_FXNS.ialg.algNumAlloc();
-  status = algHandle->ivision->ialg.algFree((IALG_Handle)(algHandle), memRec);
-  TIDLTB_ASSERT_MSG(status == IALG_EOK);
-  if(status != IALG_EOK)
+
+  if (rtHandle != NULL)
   {
-    tidl_printStatus(status);
-  }
-  if(status == IALG_EOK)
-  {
-    sTIDLRT_Params_t * prms = &(rtHandle->rtPrms);
-    /* Here Free memory for all the mem records */
-    status = TestApp_FreeMemRecords(prms, memRec,numMemRec);
+    IM_Fxns *algHandle = rtHandle->algHandle;
+    IALG_MemRec *memRec = rtHandle->memRec;
+    int32_t numMemRec = TIDL_VISION_FXNS.ialg.algNumAlloc();
+    status = algHandle->ivision->ialg.algFree((IALG_Handle)(algHandle), memRec);
     TIDLTB_ASSERT_MSG(status == IALG_EOK);
     if(status != IALG_EOK)
     {
       tidl_printStatus(status);
     }
+    if(status == IALG_EOK)
+    {
+      sTIDLRT_Params_t * prms = &(rtHandle->rtPrms);
+      /* Here Free memory for all the mem records */
+      status = TestApp_FreeMemRecords(prms, memRec,numMemRec);
+      TIDLTB_ASSERT_MSG(status == IALG_EOK);
+      if(status != IALG_EOK)
+      {
+        tidl_printStatus(status);
+      }
+    }
+    free(memRec);
+    free(handle);
   }
-  free(memRec);
-  free(handle);
   return status;
 }
 
@@ -1458,7 +1606,10 @@ int32_t TIDLRT_deactivate(void *handle)
 {
   sTIDLRTTB_IntHandle_t * rtHandle = (sTIDLRTTB_IntHandle_t*)handle;
   int32_t  status = IALG_EOK;
-  IM_Fxns *algHandle = rtHandle->algHandle;
-  algHandle->ivision->ialg.algDeactivate((IALG_Handle)(algHandle));
+  if (rtHandle != NULL)
+  {
+    IM_Fxns *algHandle = rtHandle->algHandle;
+    algHandle->ivision->ialg.algDeactivate((IALG_Handle)(algHandle));
+  }
   return status;
 }

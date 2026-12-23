@@ -330,10 +330,11 @@ int32_t ow_c7x_tidl_run(void)
                 return status;
             }
 
-            /* 4. Bind float tensors once. elementType=Float32 (==TIDL_SinglePrecFloat=6)
-             *    deliberately does NOT match the net's quantized inElementType, so tidl_rt.c takes
-             *    the layout-aware conversion path (float in -> quantized buf; quantized out ->
-             *    float). Dims come from the io descriptor, so only ptr/elementType/layout matter. */
+            /* 4. Bind float tensors once (elementType=Float32 == TIDL_SinglePrecFloat=6).
+             *    PSDK 10.1 models had quantized I/O, so this did not match the net's inElementType
+             *    and tidl_rt.c took its layout-aware conversion path. PSDK 11.02 models are
+             *    compiled with add_data_convert_ops=3 (float I/O), so the types match and
+             *    tidl_rt.c takes its plain-memcpy path instead -- see the pitch note below. */
             TIDLRT_setTensorDefault(&inT);
             TIDLRT_setTensorDefault(&outT);
             inT.ptr         = s_in;
@@ -342,6 +343,18 @@ int32_t ow_c7x_tidl_run(void)
             outT.ptr        = s_out;
             outT.elementType= TIDLRT_Float32;
             outT.layout     = TIDLRT_LT_NCHW;
+            /* 11.02: models are compiled with add_data_convert_ops=3, so the net's own I/O is
+             * float and tidl_rt.c now takes its "tensor is the same" fast path: a memcpy sized
+             * by pitch[TIDL_CHANNEL_PITCH]. TIDLRT_setTensorDefault leaves that at -1, which the
+             * "same" test accepts but the memcpy then uses as a (huge, unsigned) length -- the
+             * firmware hung in tidl_copyRTTensorToInBufs before algProcess. Give the real value
+             * (width*height, exactly what the "same" test substitutes for -1). Harmless on the
+             * conversion path, which never reads pitch. */
+            {
+                const sTIDL_IOBufDesc_t *iod = (const sTIDL_IOBufDesc_t *)prms.ioBufDescPtr;
+                inT.pitch[TIDL_CHANNEL_PITCH]  = iod->inWidth[0]  * iod->inHeight[0];
+                outT.pitch[TIDL_CHANNEL_PITCH] = iod->outWidth[0] * iod->outHeight[0];
+            }
         }
 
         /* 5. Pull this kick's input, run inference (engine + MMA). */

@@ -1,7 +1,7 @@
 # tidl/ow/src — provenance
 
 These are the four sources the Makefile compiles into the C7x firmware's "application" objects.
-Two are openWearable's own; two are TI PSDK-RTOS 10.01.00.04 files we vendor **because we modify
+Two are openWearable's own; two are TI PSDK-RTOS files (currently **11.02.02.04**) we vendor **because we modify
 them** (so there is no copy-from-SDK + patch step — the file here is the final source).
 
 | File | Origin | openWearable change |
@@ -16,3 +16,19 @@ Two more single-file TI helpers are compiled **from the SDK in place** (unmodifi
 (`vision_apps/platform/j721e/rtos/`). The C71/FreeRTOS `app_utils` sources are likewise compiled
 from the SDK by the Makefile (see it for the exact list). TI files keep their original BSD-3-Clause
 headers.
+
+## PSDK 11.02 port (2026-12-23)
+- `main.c`, `tidl_rt.c`: re-vendored from PSDK-RTOS 11.02.02.04 with the same openWearable changes
+  re-applied. Our changes are kept as diffs against TI's vanilla 11.02 files in `../port/`
+  (`ow-main.patch`, `ow-tidl_rt.patch`). TI's `main.c` did not change between 10.1 and 11.02;
+  TI's `tidl_rt.c` did, and still contains the `0xDA` scratch-corruption code. One extra edit in
+  `tidl_rt.c`: TI's new `#include "../../algo/inc/tidl_forceNegativeTest.h"` is relative to TI's
+  source tree, so it is now `"tidl_forceNegativeTest.h"` with `-I$(TIDL)/ti_dl/algo/inc`.
+- **`ow_sciclient_abi3.c` (new, openWearable):** compiles TI's `sciclient.c` unmodified with
+  `SCICLIENT_FIRMWARE_ABI_MAJOR` overridden from 4 to 3, because the board's stock boot firmware
+  (TIFS 10.0.1) answers TISCI ABI 3.1. Linked ahead of `sciclient.ae71`, so the library's copy of
+  that one object is never pulled and the SDK is never patched. Verified in the link map.
+- **`ow_c7x_tidl.c`:** sets `pitch[TIDL_CHANNEL_PITCH]` on the input and output tensors. With
+  11.02 models (float I/O via `add_data_convert_ops=3`) TI's runtime takes a memcpy path whose
+  length is multiplied by that field; `TIDLRT_setTensorDefault` leaves it at -1, which hung the
+  firmware in `tidl_copyRTTensorToInBufs` before `algProcess`.

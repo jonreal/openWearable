@@ -36,20 +36,23 @@ tidl/ow/
 ## The two-host model
 | Step | Where | Needs |
 |---|---|---|
-| **Rebuild firmware** | x86_64 Linux | TI PSDK-RTOS 10.01.00.04 + **only** the C7000 CGT (`cl7x` 4.1.0) |
+| **Rebuild firmware** | x86_64 Linux | TI PSDK-RTOS 11.02.02.04 + **only** the C7000 CGT (`cl7x` 5.0.0.LTS) |
 | **Compile a model** | x86_64 Linux | edgeai-tidl-tools (Docker) — see `models/README.md` |
 | **Deploy + run** | the board (A72) | nothing extra — `make -C tidl/ow install`, reboot |
 
 ---
 
-## The two committed firmwares — which is which
-`firmware/` holds **two** prebuilt, ready-to-deploy C7x ELFs. They are functionally the same engine
-(fleet-free TIDL, create-once/run-many); they differ only in how the per-inference I/O is sized:
+## The committed firmwares — which is which
+`firmware/` holds prebuilt, ready-to-deploy C7x ELFs. All are the same design (fleet-free TIDL,
+create-once/run-many). **A firmware only runs model artifacts compiled by the matching
+edgeai-tidl-tools release** — the PSDK 11.02 image uses `models/*.bin`, the PSDK 10.1 images use
+`models/psdk-10.1/*.bin`.
 
 | File | I/O sizing | size | sha256 (head) | Use |
 |---|---|---|---|---|
-| **`vx_app_rtos_linux_c7x_1.out`** | **variable, ≤1024** in/out (host stages `INLEN`/`OUTLEN`; `0`→ defaults to 16/8) | 12103880 | `f7fdfa27` | **Current / recommended.** Runs any model with I/O ≤ 1024 — no rebuild. This is what `make` outputs. |
-| `vx_app_rtos_linux_c7x_1.out.fixed-16x8` | fixed **16→8** only (compile-time) | 12103880 | `5865138c` | Legacy / reference. The first hardware-proven fleet-free image; kept for rollback + provenance. |
+| **`vx_app_rtos_linux_c7x_1.out`** | **variable, ≤1024** in/out (host stages `INLEN`/`OUTLEN`; `0`→ defaults to 16/8) | 12548184 | `95351fa8` | **Current.** Built on **PSDK-RTOS 11.02.02.04**. This is what `make` outputs. |
+| `vx_app_rtos_linux_c7x_1.out.psdk-10.1` | variable, ≤1024 (same contract) | 12103880 | `f7fdfa27` | The previous image, built on PSDK-RTOS 10.01.00.04. Kept for rollback. |
+| `vx_app_rtos_linux_c7x_1.out.fixed-16x8` | fixed **16→8** only (compile-time) | 12103880 | `5865138c` | Legacy / reference (PSDK 10.1). The first hardware-proven fleet-free image. |
 
 > The variable-size image is capped at 1024 floats/buffer **on purpose** — a 16384 (64 KB) buffer
 > hard-stalls `TIDLRT_invoke` on this silicon (see the ⚠️ under "Per-model I/O sizes" below and
@@ -68,13 +71,13 @@ make -C /root/openWearable/tidl/ow install      # -> j7-c71_0-fw = vx_app_rtos_l
 sync && reboot
 # after it comes back, confirm the C7x is up:
 cat /sys/class/remoteproc/remoteproc2/state     # -> running   (remoteproc2 = 64800000.dsp = C7x)
-dmesg | grep "Booting fw image j7-c71"          # size 12103880 = our image
+dmesg | grep "Booting fw image j7-c71"          # size 12548184 = our image
 ```
 Then run an inference (default 16/8 tiny MLP):
 ```bash
 cd /root/openWearable
 python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_net.bin tidl/ow/models/ow_tiny_io.bin
-# -> C7x status=0  output=[...]  float ref=[...]  max|abs err|=0.0449  PASS
+# -> C7x status=0  output=[...]  float ref=[...]  max|abs err|=0.0479  PASS
 ```
 
 ### Running a different model (variable-size firmware) — one model per boot
@@ -104,12 +107,16 @@ Restore the stock resnet-capable fleet at any time: `ln -sf vx_app_rtos_linux_c7
 No fleet build, no concerto, no R5F/C66/A72 toolchains. `make` compiles our 4 sources + two
 single-file SDK helpers + the exact C71/FreeRTOS `app_utils` sources, and links the SDK's
 **prebuilt** libs (CSL, udma, dmautils, sciclient, osal, FreeRTOS kernel, mmalib, TIDL).
+One exception, kept explicit: `src/ow_sciclient_abi3.c` rebuilds TI's `sciclient.c` with the
+expected TISCI ABI major lowered from 4 to 3, because the board's stock boot firmware (TIFS
+10.0.1) speaks ABI 3.1. It is linked ahead of `sciclient.ae71`, so the SDK itself is never
+patched. (On PSDK 10.1 this was done by patching and rebuilding the SDK library in place.)
 
-1. **Install** the TI PSDK-RTOS 10.01.00.04 + the **C7000 CGT 4.1.0** (only that compiler is
+1. **Install** the TI PSDK-RTOS 11.02.02.04 + the **C7000 CGT 5.0.0.LTS** (only that compiler is
    needed; see [`tidl/vision-apps/MANIFEST.md`](../tidl/vision-apps/MANIFEST.md)).
 2. **Build:**
    ```bash
-   make -C tidl/ow/ PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-10_01_00_04
+   make -C tidl/ow/ PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04
    #   (or edit the PSDK/CGT defaults at the top of tidl/ow/Makefile, then just: make -C tidl/ow/)
    ```
    Output: `tidl/ow/firmware/vx_app_rtos_linux_c7x_1.out` (stripped). Commit the updated ELF + note it
@@ -123,7 +130,8 @@ single-file SDK helpers + the exact C71/FreeRTOS `app_utils` sources, and links 
 ## Compile a model (x86 host)
 See [`models/README.md`](models/README.md). In short: `gen_tiny_mlp.py` builds the ONNX,
 `compile_tiny.py` compiles it to `subgraph_0_tidl_net.bin` + `..._io_1.bin` via the edgeai-tidl-tools
-Docker container (SOC `am68pa`); rename to `ow_tiny_net.bin` / `ow_tiny_io.bin`.
+Docker container (edgeai-tidl-tools `11_02_20_00`, SOC `J721E`); rename to `ow_tiny_net.bin` /
+`ow_tiny_io.bin`. Models **must** be compiled with `advanced_options:add_data_convert_ops = 3`.
 
 ---
 
@@ -165,6 +173,10 @@ net.bin io.bin --n-in N --n-out M`.
 > requires **re-validation on the board**, not just a recompile.
 
 ## Debug
+- **Read-only mailbox views:** `host/ow_peek.py` dumps flags, probes, firmware log and output
+  without triggering anything; `host/ow_io.py [n]` samples live INPUT/OUTPUT/INVOKES while an
+  app is running. The mailbox is DDR and survives a warm reboot, so stale values from an earlier
+  boot are possible in anything `ow_c7x_infer.py` has not just cleared.
 - **Progress + result:** `ow_c7x_infer.py` prints the `OW_DBG` markers (`enter`, `create_st`,
   `pre_invoke`, `invoke_st`, …) and the firmware text log — so a hang tells you exactly how far it got.
 - **DMA state:** `python3 tidl/ow/host/ow_dru_dump.py [label]` dumps the C7x DRU registers from the A72
@@ -180,11 +192,21 @@ the vendored `src/tidl_rt.c` (real `HwiP_disable/restore`, memset removed — mi
 `vx_tidl_target.c`); see `src/PROVENANCE.md`. Full forensics (register diff vs the stock fleet,
 source diff) in the recon note.
 
+## Upgrading to a new TI SDK
+`port/ow-main.patch` and `port/ow-tidl_rt.patch` are our changes as diffs against TI's vanilla
+files (currently PSDK 11.02.02.04). To move to a newer SDK: copy TI's new
+`vision_apps/platform/j721e/rtos/c7x_1/main.c` and `c7x-mma-tidl/ti_dl/test/src/tidl_rt.c` into
+`src/`, apply the two patches, copy TI's new `j721e_linker_freertos.cmd`, update the paths and the
+library list in the Makefile, rebuild, **recompile every model with the matching
+edgeai-tidl-tools**, then re-run the board test. Things that bit us going 10.1 → 11.02:
+the `-DPDK` define, renamed TIDL libraries, the `add_data_convert_ops` compile option, and a
+`pitch` field TI's runtime reads once the model's I/O is float (set in `ow_c7x_tidl.c`).
+
 ## Status & limitations
 - ✅ Fleet-free C7x TIDL inference verified on hardware, reproducible across reboots.
 - ✅ **Multi-invoke**: the service loop runs back-to-back inferences without a reboot (the host tool
   prints `invoke#`).
-- ⚠️ `max|abs err| 0.0449` is int8 quantization (ReLU zeros match exactly) — tighten with better
+- ⚠️ `max|abs err| 0.0479` is int8 quantization (ReLU zeros match exactly) — tighten with better
   calibration when accuracy matters.
 - `linker/j721e_c7x_lnk.cmd` is for the **future Path-X lean firmware** (hand-written boot, no
   FreeRTOS/vision_apps); Path-Y (this firmware) does not use it.

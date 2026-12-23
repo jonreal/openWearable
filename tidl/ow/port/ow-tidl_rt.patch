@@ -1,0 +1,133 @@
+--- vanilla-11.02/tidl_rt.c	2026-12-23 13:23:41.345048589 -0800
++++ ../src/tidl_rt.c	2026-12-23 13:24:07.022549205 -0800
+@@ -1,3 +1,6 @@
++/* openWearable: VENDORED from PSDK-RTOS 10.01.00.04 c7x-mma-tidl/ti_dl/test/src/tidl_rt.c.
++ * OW change: removed the test harness's pFxnUnLock 0xDA scratch-corruption + restored real
++ * HwiP_disable/restore (the bug that stalled the DRU). See tidl/ow/src/PROVENANCE.md. TI header below. */
+ /*
+ *
+ * Copyright (c) {2015 - 2020} Texas Instruments Incorporated
+@@ -83,13 +86,15 @@
+ #endif
+ 
+ #include <ivision.h>
++#include <HwiP.h>   /* openWearable: real HwiP_disable/restore for pFxnLock/UnLock */
+ #include "itidl_ti.h"
+ #include "itidl_rt.h"
+ #include "platform_common.h"
+ #include "ti_mem_manager.h"
+ #include "tidl_custom.h"
+ #include "tidl_tb_utils.h"
+-#include "../../algo/inc/tidl_forceNegativeTest.h"
++extern void Cache_wbInvAll(void); /*OW cache flush decl*/
++#include "tidl_forceNegativeTest.h"   /* openWearable: was ../../algo/inc/ (file is vendored) */
+ 
+ #if defined(MCU_PLUS_SDK)
+ #include <drivers/hw_include/cslr_soc.h>
+@@ -332,6 +337,7 @@
+ {
+   int32_t i;
+   int32_t totalDdrSize = 0;
++  (*(volatile unsigned int*)0xb80000b0u)=(unsigned int)numMemRec; /*OW memrec probe*/
+   TIMemHandle memHdl_DMEM0 = &memObj_DMEM0;
+   TIMemHandle memHdl_DMEM1 = &memObj_DMEM1;
+   TIMemHandle memHdl_SARAM0 = &memObj_SARAM0;
+@@ -369,11 +375,16 @@
+     }
+     if(memRec[i].base == NULL)
+     {
++     (*(volatile unsigned int*)0xb80000a0u)=(unsigned int)i;            /*OW memrec probe*/
++     (*(volatile unsigned int*)0xb80000a4u)=(unsigned int)memRec[i].size;
++     (*(volatile unsigned int*)0xb80000a8u)=(unsigned int)memRec[i].space;
++     (*(volatile unsigned int*)0xb80000acu)=(unsigned int)memRec[i].attrs;
+      tidl_tb_printf(0, "Could not Allocate memory for memtab %d of size %d in %d\n", i, memRec[i].size,memRec[i].space);
+      return IALG_EFAIL;
+     }
+   }
+ 
++  (*(volatile unsigned int*)0xb80000b4u)=0x0A110A11u; /*OW memrec probe: loop ok*/
+   tidl_tb_printf(2, "Num,    Space,     SizeinBytes,   SineInMB\n");
+   for (i = 0; i < numMemRec; i++)
+   {
+@@ -1106,21 +1117,16 @@
+ int32_t TIDL_disableInterrupts()
+ {
+   int32_t oldIntState = 0;
+-  //oldIntState = HwiP_disable();
++  oldIntState = HwiP_disable();   /* openWearable: was commented out (no-op) */
+   return oldIntState;  
+ }
+ void TIDL_restoreInterrupts(int32_t oldIntState)
+ {
+-  uint32_t coreNum = TIDL_TEST_getCoreNum();
+-  //HwiP_restore(oldIntState);
+-  
+-  /* code to corrupt buffers */
+-  TIMemHandle memHdl_DMEM0 = &memObj_DMEM0; 
+-  memset(memHdl_DMEM0->ptrBase, 0xDA, memHdl_DMEM0->u32Totalsize);
+-  TIMemHandle memHdl_DMEM1 = &memObj_DMEM1; 
+-  memset(memHdl_DMEM1->ptrBase, 0xDA, memHdl_DMEM1->u32Totalsize);
+-  TIMemHandle memHdl_SARAM0 = &memObj_SARAM0; 
+-  memset(memHdl_SARAM0->ptrBase, 0xDA, memHdl_SARAM0->u32Totalsize);
++  /* openWearable: production-faithful restore (mirror vx_tidl_target.c TIDL_unlockInterrupts).
++   * The stock TEST harness had HwiP_restore commented out AND deliberately memset 0xDA over
++   * DMEM0/DMEM1/SARAM0 (= L1/L2/L3 scratch) to validate engine reload across critical sections;
++   * that corrupts the LIVE MMA/DRU scratch mid-algProcess and stalls the DRU. Removed. */
++  HwiP_restore(oldIntState);
+ }
+ 
+ extern void * gUdmaDrvObjPtr;
+@@ -1137,6 +1143,7 @@
+   Pointer to algorithm instance
+   -----------------------------------------------------------------*/
+   IM_Fxns * alHandle = NULL;
++  (*(volatile unsigned int*)0xb8000080u)=0xe0e00000u; /*OW create marker*/ 
+ 
+   sTIDLRTTB_IntHandle_t * rtHandle = (sTIDLRTTB_IntHandle_t*)malloc(sizeof(sTIDLRTTB_IntHandle_t));
+   TIDLTB_ASSERT_MSG(rtHandle != NULL);
+@@ -1222,7 +1229,8 @@
+   if(memRec)
+   {    
+     tidl_tb_printf(2, "Calling algAlloc\n");
+-    status = TIDL_VISION_FXNS.ialg.algAlloc((IALG_Params *)createPrms, NULL, memRec);    
++    status = TIDL_VISION_FXNS.ialg.algAlloc((IALG_Params *)createPrms, NULL, memRec);
++    (*(volatile unsigned int*)0xb8000084u)=0xe0e00001u; /*OW create marker*/ (*(volatile unsigned int*)0xb8000088u)=(unsigned int)status;     
+     TIDLTB_ASSERT_MSG(status == IALG_EOK);
+     if(status != IALG_EOK)
+     {
+@@ -1264,6 +1272,7 @@
+     Refer the example implementation below in this file
+     -----------------------------------------------------------------*/
+     status = TestApp_AllocMemRecords(prms, memRec,numMemRec);
++    (*(volatile unsigned int*)0xb800008cu)=0xe0e00002u; (*(volatile unsigned int*)0xb8000090u)=(unsigned int)status; /*OW create marker*/
+     TIDLTB_ASSERT_MSG(status == IALG_EOK);
+     if(status != IALG_EOK)
+     {
+@@ -1273,8 +1282,10 @@
+   if(status == IALG_EOK)
+   {
+     alHandle = (IM_Fxns *) memRec[0].base;
++    (*(volatile unsigned int*)0xb8000094u)=0xe0e00003u; /*OW create marker*/
+     status = TIDL_VISION_FXNS.ialg.algInit((IALG_Handle)(alHandle),
+                         memRec,NULL,(IALG_Params *)(createPrms));
++    (*(volatile unsigned int*)0xb8000098u)=0xe0e00004u; (*(volatile unsigned int*)0xb800009cu)=(unsigned int)status; /*OW create marker*/
+ 
+     if(status != IALG_EOK)
+     {
+@@ -1404,6 +1415,8 @@
+     {
+       tidl_ddrStatsReadCounters(&ddr_read, &ddr_write);
+       tidl_profileMarkerStart();      
++      (*(volatile unsigned int*)0xb80000c0u)=0xf0f00001u; /*OW invoke probe pre-process*/
++      Cache_wbInvAll(); /*OW cache flush: make CPU-written weights/input/TRs visible to the DRU*/
+       tidl_write_frameHeader(frameIdx, 1);
+       if(prms->forceNegativeTest == TIDL_SAFETY_FLAG_TIDLRT_UTILS_FORCE_PROCCNT_TEST)
+       {
+@@ -1431,6 +1444,7 @@
+         }
+       }
+       
++      (*(volatile unsigned int*)0xb80000c4u)=0xf0f00002u; (*(volatile unsigned int*)0xb80000c8u)=(unsigned int)status; /*OW invoke probe post-process*/
+       gPrivArgs = outArgs.privArgs ;
+       tidl_write_frameHeader(frameIdx, 2);
+ 

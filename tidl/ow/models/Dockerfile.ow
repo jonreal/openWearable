@@ -1,0 +1,14 @@
+# openWearable variant of edgeai-tidl-tools 11_02_20_00 scripts/docker/Dockerfile.
+# Only difference: CPU-only torch is installed first. TI's requirements_pc.txt has an unpinned
+# "torch", which otherwise pulls several GB of CUDA wheels (two builds failed on truncated
+# downloads of those). Model compilation for the C7x does not use a GPU.
+FROM ubuntu:22.04
+RUN apt-get update && apt-get install -y python3 python3-pip python3-setuptools
+RUN apt-get update && apt-get install -y cmake libprotobuf-dev protobuf-compiler libprotoc-dev graphviz swig curl vim git wget gdb nano zip pkg-config libgtk-3-dev libyaml-cpp-dev
+COPY scripts/setup/requirements_pc.txt /requirements_pc.txt
+RUN pip3 install pybind11[global]
+RUN pip3 install torch --index-url https://download.pytorch.org/whl/cpu
+# sophon's link to PyPI drops large downloads; long timeout + retries
+# Retry loop: each pass keeps the wheels already downloaded (pip cache), so a truncated
+# download only costs that one file.
+RUN bash -c 'for i in 1 2 3 4 5 6 7 8 9 10; do pip3 install --default-timeout=180 --retries 15 -r /requirements_pc.txt && exit 0; echo "pip pass $i failed, retrying"; done; exit 1'
