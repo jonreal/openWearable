@@ -34,6 +34,30 @@ real fully-connected layer over the Conv1x1 stand-in for new models.
 - `compile_mlp32x4.py` — compiles it (same recipe).
 - `ow_mlp32x4_net.bin` / `ow_mlp32x4_io.bin` — the compiled artifacts.
 
+**Minimal transformer (256→4)**
+- `gen_tiny_transformer.py` — PyTorch, fixed seed: input `[1,1,32,8]` (32 time steps × 8 channels),
+  `Linear(8→16)` + positional embedding, one block of single-head self-attention + LayerNorm +
+  feed-forward (ReLU) + LayerNorm, mean over time, `Linear(16→4)`. 2,948 parameters. Exports ONNX
+  (opset 14) and, with the `opt` argument, runs **TI's ONNX model optimizer**
+  (`tidl_onnx_model_optimizer.optimize`) on it.
+- `compile_tiny_transformer.py [bits]` — compiles (`add_data_convert_ops=3`, `ORT_DISABLE_ALL`),
+  then runs the artifacts in TI's PC emulation and prints the error against the float reference.
+- `ow_tiny_tf_net.bin` (1.46 MB) / `ow_tiny_tf_io.bin` — the compiled artifacts.
+```bash
+docker exec $E tidl1102 python3 /home/root/gen_tiny_transformer.py 14 opt
+docker exec $E tidl1102 python3 /home/root/compile_tiny_transformer.py 8
+```
+What mattered to get it through TIDL's importer:
+- **Run TI's model optimizer first.** The raw PyTorch export is accepted node by node (all nodes
+  assigned to the C7x) but the import then aborts with `All the input tensor dimensions has to be
+  greater then zero ... Dim 3 is -1`. After the optimizer (it rewrites the per-token `MatMul+Add`
+  linears into `Gemm` with reshapes) it compiles: **45 of 45 nodes offloaded, one subgraph.**
+- Keep Softmax and LayerNorm on the last axis, tokens 4-D (`[1,1,T,D]`), no dynamic shapes.
+- Results, fixed ramp input: float `[0.3718, -0.8467, 0.8627, -0.0671]`; TI PC emulation 8-bit
+  `[0.3596, -0.8446, 0.8446, -0.0585]` (max abs err 0.018); **C7x on boneai64-0: identical to the
+  PC emulation**, `invoke#` 1→2, run with `ow_c7x_infer.py … --n-in 256 --n-out 4`.
+- With the PRUs: `apps/test-transformer`.
+
 `ow_*_net.bin` / `ow_*_io.bin` are what `host/ow_c7x_infer.py` stages into the mailbox.
 
 ## How the artifacts were compiled (x86 + edgeai-tidl-tools, in the TIDL Docker container)

@@ -37,6 +37,8 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 #define MB_STATUS   0x00000020          // TIDLRT return code
 #define MB_NETLEN   0x00000030
 #define MB_IOLEN    0x00000038
+#define MB_INLEN    0x00000078          // A72->C7x: input  element count (0 = firmware default 16)
+#define MB_OUTLEN   0x0000007C          // A72->C7x: output element count (0 = firmware default 8)
 #define MB_NET      0x00100000          // compiled net.bin
 #define MB_IO       0x02000000          // io descriptor
 #define MB_INPUT    0x02100000          // float[N_FEAT]
@@ -165,6 +167,8 @@ int NnStart(pru_mem_t* pru_mem, const char* net_path, const char* io_path) {
   if (nlen < 0 || ilen < 0) { NnStop(); return -1; }
   wr32(MB_NETLEN, (uint32_t)nlen);
   wr32(MB_IOLEN,  (uint32_t)ilen);
+  wr32(MB_INLEN,  (uint32_t)N_FEAT);       // per-app model I/O sizes (state.h); firmware caps at 1024
+  wr32(MB_OUTLEN, (uint32_t)N_OUT);
   wr32(MB_READY, 0);                       // clean handshake start (no stale kick)
   wr32(MB_DONE, 0);
 
