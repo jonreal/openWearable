@@ -1,212 +1,131 @@
-# tidl — C7x + MMA TIDL inference firmware (J721E / TDA4VM, BeagleBone AI-64)
+# tidl/ow — fleet-free C7x + MMA inference firmware (BeagleBone AI-64)
 
-A **fleet-free** firmware for the **C7x DSP + MMA** that runs TIDL neural-network inference with
-**no vision_apps fleet** (no TIOVX graph, no IPC framework, no cpu-sync barrier). The A72 (Linux)
-loads it via remoteproc, pushes input features + a compiled net into a shared-memory mailbox, and
-reads the output tensor back. This is openWearable's on-device ML inference path — the home of the
-EMG transformer to come.
+A firmware for the **C7x DSP + MMA** of the TDA4VM / J721E that runs TIDL neural-network inference
+on its own: no `vision_apps` fleet, no TIOVX graph, no IPC framework. Linux on the A72 loads it
+through remoteproc, places a compiled network and an input tensor in a shared-memory mailbox, and
+reads the output tensor back. This is openWearable's on-device inference path.
 
-> **Why its own top-level dir (not `library/`)?** The C7x is the **only** core whose firmware
-> cannot be built on the board: TI's C7000 codegen (`cl7x`) is x86-only, and the build needs the
-> multi-GB TI PSDK. So this firmware is **built off-board on an x86 Linux host and committed as a
-> prebuilt binary**; the board just installs it (`make install`) + loads it. (The on-board-buildable cores — PRU now,
-> C66/R5F later — live in `library/`.) Everything openWearable *can* own lives here; only TI's SDK
-> + compilers stay external, pinned in [`tidl/vision-apps/MANIFEST.md`](../tidl/vision-apps/MANIFEST.md).
+| | Version |
+|---|---|
+| TI Processor SDK RTOS (J721E) | 11.02.02.04 |
+| C7000 code generation tools (`cl7x`) | 5.0.0.LTS |
+| edgeai-tidl-tools (model compiler) | `11_02_20_00`, device `J721E` |
+| Board software | BeagleBoard.org Debian 12, stock boot firmware, openWearable device tree |
+
+The firmware and the model artifacts must come from the same TIDL release. Artifacts compiled by
+a different edgeai-tidl-tools release will not load.
 
 ## Layout
 ```
 tidl/ow/
-  README.md            ← you are here (the full runbook)
-  Makefile             the WHOLE build — cl7x only, no fleet/concerto (see "Rebuild" below)
-  src/                 the 4 sources compiled into the firmware (+ provenance)
-    ow_c7x_tidl.c        OW platform layer: scratch pools, 32MB arena, the A72<->C7x mailbox,
-                         and ow_c7x_tidl_run() (the create-once / invoke-many service loop)
-    platform_defines.h   OW build config (L4_MEM_SIZE must match s_l4[] in ow_c7x_tidl.c)
-    main.c               vendored c7x boot (OW: appMain runs ow_c7x_tidl_run; mailbox non-cacheable)
-    tidl_rt.c            vendored TIDL device runtime (OW: the scratch-corruption fix)
-    PROVENANCE.md        origin + change for each file
-  linker/              the 2 linker scripts the Makefile uses + j721e_c7x_lnk.cmd (Path-X, future)
-  firmware/            the prebuilt, committed deploy artifact (vx_app_rtos_linux_c7x_1.out)
-  host/                A72 board-side tools (run on the board, pure stdlib — no numpy)
-    ow_c7x_infer.py      stage net+input, trigger, read output, compare to ref
-    ow_dru_dump.py       read the C7x DRU registers via /dev/mem (debug); `watch` mode
-  models/              the hello-world MLP + how its TIDL artifacts are compiled
+  Makefile     the whole firmware build (cl7x only)
+  src/         firmware sources (see src/PROVENANCE.md for the origin of each file)
+  linker/      linker command files
+  firmware/    the prebuilt, committed firmware image
+  host/        board-side tools (Python standard library only)
+  models/      example networks, their compile scripts and compiled artifacts
 ```
 
-## The two-host model
-| Step | Where | Needs |
+## Where each step runs
+| Step | Machine | Needs |
 |---|---|---|
-| **Rebuild firmware** | x86_64 Linux | TI PSDK-RTOS 11.02.02.04 + **only** the C7000 CGT (`cl7x` 5.0.0.LTS) |
-| **Compile a model** | x86_64 Linux | edgeai-tidl-tools (Docker) — see `models/README.md` |
-| **Deploy + run** | the board (A72) | nothing extra — `make -C tidl/ow install`, reboot |
+| Deploy and run | the board | nothing beyond this repository |
+| Rebuild the firmware | x86_64 Linux | Processor SDK RTOS + C7000 CGT |
+| Compile a model | x86_64 Linux | edgeai-tidl-tools (Docker), see `models/README.md` |
 
----
+TI's C7000 compiler and model compiler are x86-only, which is why the firmware image and the
+example artifacts are committed: the board needs no build host.
 
-## The committed firmwares — which is which
-`firmware/` holds prebuilt, ready-to-deploy C7x ELFs. All are the same design (fleet-free TIDL,
-create-once/run-many). **A firmware only runs model artifacts compiled by the matching
-edgeai-tidl-tools release** — the PSDK 11.02 image uses `models/*.bin`, the PSDK 10.1 images use
-`models/psdk-10.1/*.bin`.
-
-| File | I/O sizing | size | sha256 (head) | Use |
-|---|---|---|---|---|
-| **`vx_app_rtos_linux_c7x_1.out`** | **variable, ≤1024** in/out (host stages `INLEN`/`OUTLEN`; `0`→ defaults to 16/8) | 12548184 | `95351fa8` | **Current.** Built on **PSDK-RTOS 11.02.02.04**. This is what `make` outputs. |
-| `vx_app_rtos_linux_c7x_1.out.psdk-10.1` | variable, ≤1024 (same contract) | 12103880 | `f7fdfa27` | The previous image, built on PSDK-RTOS 10.01.00.04. Kept for rollback. |
-| `vx_app_rtos_linux_c7x_1.out.fixed-16x8` | fixed **16→8** only (compile-time) | 12103880 | `5865138c` | Legacy / reference (PSDK 10.1). The first hardware-proven fleet-free image. |
-
-> The variable-size image is capped at 1024 floats/buffer **on purpose** — a 16384 (64 KB) buffer
-> hard-stalls `TIDLRT_invoke` on this silicon (see the ⚠️ under "Per-model I/O sizes" below and
-> `src/PROVENANCE.md`). Both ELFs are byte-size-identical because 1024-float buffers don't grow the
-> image vs the 16/8 ones.
-
-## Quick start — deploy the prebuilt firmware (no x86 host needed)
-The repo is checked out on the board at `/root/openWearable`, and both firmwares are committed, so
-deploy is one `make install` + reboot. **This swaps the C7x firmware — a board state change; get the
-usual go-ahead first.**
+## Deploy
+Installing the firmware changes what the C7x boots, and takes effect at the next reboot.
 ```bash
-# on the board (A72) -- recommended (variable-size) image:
-make -C /root/openWearable/tidl/ow install      # -> j7-c71_0-fw = vx_app_rtos_linux_c7x_1.out
-#   ...or the legacy fixed-16x8 image (manual override, no make target):
-# ln -sf /root/openWearable/tidl/ow/firmware/vx_app_rtos_linux_c7x_1.out.fixed-16x8 /lib/firmware/j7-c71_0-fw
+# on the board
+make -C /root/openWearable/tidl/ow install      # symlinks firmware/ as /lib/firmware/j7-c71_0-fw
 sync && reboot
-# after it comes back, confirm the C7x is up:
-cat /sys/class/remoteproc/remoteproc2/state     # -> running   (remoteproc2 = 64800000.dsp = C7x)
-dmesg | grep "Booting fw image j7-c71"          # size 12548184 = our image
+cat /sys/class/remoteproc/remoteproc2/state     # running   (remoteproc2 = 64800000.dsp = C7x)
+dmesg | grep "Booting fw image j7-c71"          # size 12548184
 ```
-Then run an inference (default 16/8 tiny MLP):
+
+## Run
 ```bash
 cd /root/openWearable
 python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_net.bin tidl/ow/models/ow_tiny_io.bin
-# -> C7x status=0  output=[...]  float ref=[...]  max|abs err|=0.0479  PASS
+# C7x status=0  invoke#=1  output=[0.0000, 0.3141, 0.1257, 0.0389, 0.0000, 0.2034, 0.2513, 0.0000]
+# float ref     =[0.0000, 0.3083, 0.1019, 0.0454, 0.0000, 0.2057, 0.2034, 0.0000]
+# max |abs err| =0.0479  PASS
 ```
-
-### Running a different model (variable-size firmware) — one model per boot
-The variable-size firmware reads each model's I/O size from the host, so a different model (e.g. the
-32→4 demonstrator) just needs its own `net.bin`/`io.bin` + `--n-in`/`--n-out`:
+The tool stages the network and a ramp input, triggers the C7x and prints the output. For a model
+with a different input or output size, pass the element counts:
 ```bash
 python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_mlp32x4_net.bin tidl/ow/models/ow_mlp32x4_io.bin \
         --n-in 32 --n-out 4
-# -> C7x status=0  invoke#=1  output=[0.0000, 0.0000, 0.7479, 0.0000]
-#    float ref (gen_mlp32x4.py) = [0, 0, 0.7459, 0]   (int8 quant; the 3 ReLU zeros are exact)
+python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_tf_net.bin tidl/ow/models/ow_tiny_tf_io.bin \
+        --n-in 256 --n-out 4
 ```
 
-> ⚠️ **One model per boot (create-once).** The firmware creates the network on the **first** kick
-> after boot and caches it for the whole boot (load-once / run-many). Back-to-back invokes of the
-> *same* model are fine (`invoke#` climbs). But to switch models you **must reboot the C7x first** —
-> staging a different `net.bin` without a reboot is silently ignored, and you get the
-> *previously-created* net's output on truncated input (measured: `tiny → mlp32x4` with no reboot
-> gives `[0,0,0.1705,0.3500]`, **not** the 32→4 result). So to run both, the sequence is:
-> **`tiny → reboot → mlp32x4`** (or vice-versa) — each model must be the first one created after a boot.
+**One model per boot.** The firmware creates the network on the first request after boot and
+keeps it. Repeated inferences on that network need no reboot. To run a different network, reboot
+first; staging a new network without a reboot is ignored.
 
-Restore the stock resnet-capable fleet at any time: `ln -sf vx_app_rtos_linux_c7x_1.out.ow
-/lib/firmware/j7-c71_0-fw` (if that backup is present) + reboot.
+From an openWearable app, pass the artifacts with `-n <net.bin> -i <io.bin>`; see
+`apps/template` and `apps/test-transformer`. The app's `state.h` sets the model input and output
+sizes (`N_FEAT`, `N_OUT`).
 
----
-
-## Rebuild the firmware (x86 host) — one `make`, `cl7x` only
-No fleet build, no concerto, no R5F/C66/A72 toolchains. `make` compiles our 4 sources + two
-single-file SDK helpers + the exact C71/FreeRTOS `app_utils` sources, and links the SDK's
-**prebuilt** libs (CSL, udma, dmautils, sciclient, osal, FreeRTOS kernel, mmalib, TIDL).
-One exception, kept explicit: `src/ow_sciclient_abi3.c` rebuilds TI's `sciclient.c` with the
-expected TISCI ABI major lowered from 4 to 3, because the board's stock boot firmware (TIFS
-10.0.1) speaks ABI 3.1. It is linked ahead of `sciclient.ae71`, so the SDK itself is never
-patched. (On PSDK 10.1 this was done by patching and rebuilding the SDK library in place.)
-
-1. **Install** the TI PSDK-RTOS 11.02.02.04 + the **C7000 CGT 5.0.0.LTS** (only that compiler is
-   needed; see [`tidl/vision-apps/MANIFEST.md`](../tidl/vision-apps/MANIFEST.md)).
-2. **Build:**
+## Rebuild the firmware (x86_64 Linux)
+1. Install TI Processor SDK RTOS J721E 11.02.02.04 and the C7000 CGT 5.0.0.LTS. Download
+   locations are in [`../vision-apps/MANIFEST.md`](../vision-apps/MANIFEST.md).
+2. Build:
    ```bash
-   make -C tidl/ow/ PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04
-   #   (or edit the PSDK/CGT defaults at the top of tidl/ow/Makefile, then just: make -C tidl/ow/)
+   make -C tidl/ow PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04 \
+                   CGT=/path/to/ti-cgt-c7000_5.0.0.LTS
    ```
-   Output: `tidl/ow/firmware/vx_app_rtos_linux_c7x_1.out` (stripped). Commit the updated ELF + note it
-   in `firmware/PROVENANCE.md`. The Makefile encodes the exact cl7x flags + the trimmed link line
-   (only the libs the firmware actually references); rerun it whenever `src/` changes.
+   Output: `firmware/vx_app_rtos_linux_c7x_1.out` (stripped). Record a rebuilt image in
+   `firmware/PROVENANCE.md`.
 
-> The optional **fleet** build (`tidl/vision-apps/build-firmware.sh`) is a *separate* path — it stands
-> up the full vision_apps fleet for the resnet/onnxruntime sanity check. Our firmware does **not**
-> depend on it.
-
-## Compile a model (x86 host)
-See [`models/README.md`](models/README.md). In short: `gen_tiny_mlp.py` builds the ONNX,
-`compile_tiny.py` compiles it to `subgraph_0_tidl_net.bin` + `..._io_1.bin` via the edgeai-tidl-tools
-Docker container (edgeai-tidl-tools `11_02_20_00`, SOC `J721E`); rename to `ow_tiny_net.bin` /
-`ow_tiny_io.bin`. Models **must** be compiled with `advanced_options:add_data_convert_ops = 3`.
-
----
+The Makefile compiles the sources in `src/`, two single-file SDK helpers and a small set of SDK
+`app_utils` sources, and links them against the SDK's prebuilt libraries (CSL, UDMA, sciclient,
+OSAL, FreeRTOS kernel, MMALIB, TIDL). The SDK is used as installed; nothing in it is modified.
 
 ## How it works
-**Boot (Path-Y).** We reuse vision_apps' proven C7x boot (`platform/j721e/rtos/c7x_1/main.c`:
-MMU/cache/CLEC/DRU-QoS init, all working on this board) and only swap the `appMain` task body —
-`appInit(); appRun();` (the fleet chain) becomes `ow_c7x_tidl_run()`. `main()` still runs
-`appC7xClecInitDru()` + `setup_dru_qos()` (DRU→C7x event routing), so the DMA path is fully wired.
+**Boot.** The firmware reuses the C7x start-up from TI's `vision_apps` (MMU, cache, CLEC and DRU
+setup) and replaces the application task with `ow_c7x_tidl_run()`.
 
-**Runtime.** `ow_c7x_tidl_run()` (in `src/ow_c7x_tidl.c`): init once (`appSciclientInit` →
-`appUdmaInit` → `gUdmaDrvObjPtr`), then a **service loop** — wait for the mailbox `READY` flag,
-`TIDLRT_create` on the first kick (engine + MMA + DRU channels init; all 16 IALG memrecs allocate
-from our 32 MB DDR arena), then per kick bind float IO tensors → `TIDLRT_invoke` (`algProcess`, the
-MMA compute) → write the output tensor, bump the invoke counter, clear `READY`, set `DONE`. The net
-is created once and reused (load-once / run-many); a different net needs a reboot.
+**Service loop** (`src/ow_c7x_tidl.c`). After one-time sciclient and UDMA initialisation the
+firmware waits for the mailbox `READY` flag. On the first request it calls `TIDLRT_create`; on
+every request it binds the input and output tensors, calls `TIDLRT_invoke`, writes the output,
+increments the invoke counter and sets `DONE`.
 
-**A72↔C7x DDR mailbox** @ `0xB8000000`, mapped **non-cacheable** (MAIR4) so the A72 `/dev/mem`
-(O_SYNC) sees it coherently with zero cache management:
+**Mailbox.** A DDR region at `0xB8000000`, mapped non-cacheable on the C7x and accessed from
+Linux through `/dev/mem`:
 
 | Offset | Field | Offset | Field |
 |---|---|---|---|
-| `0x00` | `READY` (A72→C7x, `0xC7C7AA01`) | `0x40` | `OW_DBG[]` progress markers (10 words) |
-| `0x10` | `DONE` (C7x→A72, `0xC7C7DD01`)  | `0x70` | `INVOKES` (C7x→A72 invoke counter) |
-| `0x20` | `STATUS` (TIDLRT return code)   | `0x78`/`0x7C` | `INLEN`/`OUTLEN` (A72→C7x I/O element counts; `0`=default 16/8) |
-| `0x30` | `NETLEN` / `0x38` `IOLEN`       | `0x200` | firmware text log ring |
-| `0x100000` | `NET` (compiled net.bin)  | `0x2000000`/`0x2100000`/`0x2180000` | `IO` / `INPUT` / `OUTPUT` |
+| `0x00` | `READY` (A72 → C7x, `0xC7C7AA01`) | `0x40` | progress markers |
+| `0x10` | `DONE` (C7x → A72, `0xC7C7DD01`) | `0x70` | invoke counter |
+| `0x20` | `STATUS` (TIDL-RT return code) | `0x78` / `0x7C` | input / output element counts |
+| `0x30` / `0x38` | network / IO descriptor length | `0x200` | firmware text log |
+| `0x100000` | network (`net.bin`) | `0x2000000` | IO descriptor (`io.bin`) |
+| `0x2100000` | input tensor (float32) | `0x2180000` | output tensor (float32) |
 
-**Per-model I/O sizes — no firmware rebuild.** The firmware sizes its mailbox float copies from
-`INLEN`/`OUTLEN` (staged by the host like `NETLEN`/`IOLEN`), bounded by static buffers
-(`OW_N_*_MAX`, **1024** each — see below). A new model with I/O ≤ that needs only a fresh
-`net.bin`/`io.bin` + reboot. `0` (or a host that never writes them) falls back to the historical
-**16→8** contract, so old callers keep working. Run a non-default size with `ow_c7x_infer.py
-net.bin io.bin --n-in N --n-out M`.
+Input and output element counts of `0` select 16 and 8.
 
-> ⚠️ **Why the cap is 1024, not bigger.** A 16384-float (64 KB) `s_in`/`s_out` was validated on
-> hardware to **hard-stall `TIDLRT_invoke`** (create still succeeds; `algProcess` never returns) —
-> a large contiguous cacheable I/O buffer trips some engine/erratum assumption. At 1024 (4 KB) the
-> firmware builds byte-size-identical to the proven 16/8 image and runs clean. Raising `OW_N_*_MAX`
-> requires **re-validation on the board**, not just a recompile.
+**Boot firmware compatibility.** The board's stock boot firmware reports TISCI ABI 3.1, while
+TI's sciclient library expects ABI major 4. `src/ow_sciclient_abi3.c` builds TI's `sciclient.c`
+with the expected major set to 3 and is linked ahead of the SDK library, so the board's boot
+firmware does not need to be updated.
 
-## Debug
-- **Read-only mailbox views:** `host/ow_peek.py` dumps flags, probes, firmware log and output
-  without triggering anything; `host/ow_io.py [n]` samples live INPUT/OUTPUT/INVOKES while an
-  app is running. The mailbox is DDR and survives a warm reboot, so stale values from an earlier
-  boot are possible in anything `ow_c7x_infer.py` has not just cleared.
-- **Progress + result:** `ow_c7x_infer.py` prints the `OW_DBG` markers (`enter`, `create_st`,
-  `pre_invoke`, `invoke_st`, …) and the firmware text log — so a hang tells you exactly how far it got.
-- **DMA state:** `python3 tidl/ow/host/ow_dru_dump.py [label]` dumps the C7x DRU registers from the A72
-  via `/dev/mem` (global CFG, queues, per-channel CHRT/CHNRT/CHATOMIC, CAUSE). `… watch` polls for
-  enabled channels mid-transfer. This is how the `algProcess` stall was isolated — see
-  `notes/milestone-1-hetero/C7X-TIDL-RT-RECON.md`.
+## Limits
+- Input and output tensors are float32, up to **1024 elements** each.
+- One input tensor and one output tensor.
+- One network per boot.
+- Changing the C7x firmware requires a reboot.
 
-## The bug that took ~14 board cycles (now fixed)
-`algProcess` used to hang. Root cause: TI's `tidl_rt.c` is a **test harness** whose `pFxnUnLock`
-callback `memset`s `0xDA` over the L1/L2/L3 scratch on every engine critical-section exit
-("code to corrupt buffers"), wiping the live MMA/DRU stream scratch mid-inference. The fix lives in
-the vendored `src/tidl_rt.c` (real `HwiP_disable/restore`, memset removed — mirrors the production
-`vx_tidl_target.c`); see `src/PROVENANCE.md`. Full forensics (register diff vs the stock fleet,
-source diff) in the recon note.
+## Debugging
+- `host/ow_c7x_infer.py` prints the firmware's progress markers (`create_st`, `invoke_st`, …)
+  and its text log, which show how far a failed run got.
+- `host/ow_peek.py` prints the mailbox state without triggering anything.
+- `host/ow_io.py [n]` samples the live input, output and invoke counter while an app is running.
+- `host/ow_dru_dump.py` dumps the C7x DRU (DMA) registers.
 
-## Upgrading to a new TI SDK
-`port/ow-main.patch` and `port/ow-tidl_rt.patch` are our changes as diffs against TI's vanilla
-files (currently PSDK 11.02.02.04). To move to a newer SDK: copy TI's new
-`vision_apps/platform/j721e/rtos/c7x_1/main.c` and `c7x-mma-tidl/ti_dl/test/src/tidl_rt.c` into
-`src/`, apply the two patches, copy TI's new `j721e_linker_freertos.cmd`, update the paths and the
-library list in the Makefile, rebuild, **recompile every model with the matching
-edgeai-tidl-tools**, then re-run the board test. Things that bit us going 10.1 → 11.02:
-the `-DPDK` define, renamed TIDL libraries, the `add_data_convert_ops` compile option, and a
-`pitch` field TI's runtime reads once the model's I/O is float (set in `ow_c7x_tidl.c`).
-
-## Status & limitations
-- ✅ Fleet-free C7x TIDL inference verified on hardware, reproducible across reboots.
-- ✅ **Multi-invoke**: the service loop runs back-to-back inferences without a reboot (the host tool
-  prints `invoke#`).
-- ⚠️ `max|abs err| 0.0479` is int8 quantization (ReLU zeros match exactly) — tighten with better
-  calibration when accuracy matters.
-- `linker/j721e_c7x_lnk.cmd` is for the **future Path-X lean firmware** (hand-written boot, no
-  FreeRTOS/vision_apps); Path-Y (this firmware) does not use it.
+The mailbox is ordinary DDR and keeps its contents across a warm reboot. Fields that the current
+run has not written can hold values from an earlier boot.

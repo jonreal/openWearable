@@ -1,97 +1,79 @@
-# tidl/ow/models — the hello-world nets + how TIDL artifacts are compiled
+# tidl/ow/models — example networks and how they are compiled
 
-The C7x firmware is **model-agnostic** (it loads a compiled net at runtime over the mailbox).
-This dir holds two minimal nets and the flow that produced their artifacts:
+The C7x firmware is model-agnostic: it loads a compiled network at run time. This directory holds
+three small example networks, the scripts that generate and compile them, and the compiled
+artifacts the board loads.
 
-- a **fixed 16→8** hello-world (works on either firmware), and
-- a **32→4** demonstrator that *proves the variable-size firmware* (runtime `INLEN`/`OUTLEN`).
+| Network | Input → output | Generator | Compile script | Artifacts |
+|---|---|---|---|---|
+| Tiny MLP | 16 → 8 | `gen_tiny_mlp.py` | `compile_tiny.py` | `ow_tiny_net.bin`, `ow_tiny_io.bin` |
+| MLP, other size | 32 → 4 | `gen_mlp32x4.py` | `compile_mlp32x4.py` | `ow_mlp32x4_net.bin`, `ow_mlp32x4_io.bin` |
+| Minimal transformer | 256 → 4 | `gen_tiny_transformer.py` | `compile_tiny_transformer.py` | `ow_tiny_tf_net.bin`, `ow_tiny_tf_io.bin` |
 
-## Which artifacts go with which firmware
-Artifacts are tied to the TIDL release that compiled them. The `ow_*.bin` files in this directory
-are compiled with edgeai-tidl-tools **11_02_20_00** for the current (PSDK 11.02) firmware. The
-PSDK 10.1 artifacts are kept in `psdk-10.1/` for use with `firmware/*.psdk-10.1` / `.fixed-16x8`.
+All three use fixed random weights (fixed seed), so each has a known float reference for the ramp
+input that `host/ow_c7x_infer.py` sends. They exercise the pipeline; they are not trained models.
 
-**Compile option required from 11.02:** `"advanced_options:add_data_convert_ops": 3`. Without it
-calibration fails (`Invalid Error Type ... TIDLRT_invoke failed`) and the artifacts produce zeros.
-It makes the net's own input and output float.
+- **Tiny MLP:** `[1,16,1,1]` → 1×1 convolution (16 → 8) + bias → ReLU → `[1,8,1,1]`.
+- **MLP, other size:** the same pattern at 32 → 4; shows that a model with a different input and
+  output size runs without rebuilding the firmware.
+- **Minimal transformer:** input `[1,1,32,8]` (32 time steps × 8 channels); linear embedding
+  8 → 16 plus a learned positional embedding; one block of single-head self-attention, layer
+  normalisation, a feed-forward layer with ReLU and a second layer normalisation; mean over time;
+  linear head 16 → 4. 2,948 parameters.
 
-PC-emulation results for the same 16→8 weights with the 11.02 tools (max abs error vs float):
-Conv1x1 8-bit 0.0479 · **Gemm (fully-connected) 8-bit 0.0058** · Conv1x1 16-bit 0.0465. Prefer a
-real fully-connected layer over the Conv1x1 stand-in for new models.
+## Compiling (x86_64 Linux)
+Model compilation uses TI's edgeai-tidl-tools, release **`11_02_20_00`**, device **`J721E`**. It
+runs on an x86_64 host, not on the board.
 
-## Files
-**16→8 hello-world**
-- `gen_tiny_mlp.py` — builds `[1,16,1,1] → Conv1x1(16→8)+bias → ReLU → [1,8,1,1]` (a 1×1 conv =
-  fully-connected; TIDL maps it to the MMA). Fixed weights (`seed 0`) → a known float reference.
-- `compile_tiny.py` — compiles the ONNX to TIDL artifacts (`tensor_bits=8`, `accuracy_level=1`, 8
-  calibration frames).
-- `ow_tiny_net.bin` (1.27 MB) / `ow_tiny_io.bin` (94 KB) — the compiled `subgraph_0_tidl_{net,io_1}.bin`.
-
-**32→4 variable-size demonstrator**
-- `gen_mlp32x4.py` — same Conv1x1 pattern at `[1,32,1,1] → Conv1x1(32→4) → ReLU → [1,4,1,1]`,
-  `seed 0`. Input is the same ramp `host/ow_c7x_infer.py` sends, so its printed reference is what
-  the board must reproduce.
-- `compile_mlp32x4.py` — compiles it (same recipe).
-- `ow_mlp32x4_net.bin` / `ow_mlp32x4_io.bin` — the compiled artifacts.
-
-**Minimal transformer (256→4)**
-- `gen_tiny_transformer.py` — PyTorch, fixed seed: input `[1,1,32,8]` (32 time steps × 8 channels),
-  `Linear(8→16)` + positional embedding, one block of single-head self-attention + LayerNorm +
-  feed-forward (ReLU) + LayerNorm, mean over time, `Linear(16→4)`. 2,948 parameters. Exports ONNX
-  (opset 14) and, with the `opt` argument, runs **TI's ONNX model optimizer**
-  (`tidl_onnx_model_optimizer.optimize`) on it.
-- `compile_tiny_transformer.py [bits]` — compiles (`add_data_convert_ops=3`, `ORT_DISABLE_ALL`),
-  then runs the artifacts in TI's PC emulation and prints the error against the float reference.
-- `ow_tiny_tf_net.bin` (1.46 MB) / `ow_tiny_tf_io.bin` — the compiled artifacts.
 ```bash
-docker exec $E tidl1102 python3 /home/root/gen_tiny_transformer.py 14 opt
-docker exec $E tidl1102 python3 /home/root/compile_tiny_transformer.py 8
+git clone --branch 11_02_20_00 https://github.com/TexasInstruments/edgeai-tidl-tools.git
+cd edgeai-tidl-tools
+docker build -f /path/to/openWearable/tidl/ow/models/Dockerfile.ow -t edgeai_tidl_tools_11_02 .
+docker run -d --name tidl -w /home/root --shm-size=4096m \
+    --mount source=$PWD,target=/home/root,type=bind edgeai_tidl_tools_11_02 sleep infinity
+docker exec -e SOC=J721E tidl bash -c './scripts/setup/setup.sh --skip_cpp_deps --skip_data'
 ```
-What mattered to get it through TIDL's importer:
-- **Run TI's model optimizer first.** The raw PyTorch export is accepted node by node (all nodes
-  assigned to the C7x) but the import then aborts with `All the input tensor dimensions has to be
-  greater then zero ... Dim 3 is -1`. After the optimizer (it rewrites the per-token `MatMul+Add`
-  linears into `Gemm` with reshapes) it compiles: **45 of 45 nodes offloaded, one subgraph.**
-- Keep Softmax and LayerNorm on the last axis, tokens 4-D (`[1,1,T,D]`), no dynamic shapes.
-- Results, fixed ramp input: float `[0.3718, -0.8467, 0.8627, -0.0671]`; TI PC emulation 8-bit
-  `[0.3596, -0.8446, 0.8446, -0.0585]` (max abs err 0.018); **C7x on boneai64-0: identical to the
-  PC emulation**, `invoke#` 1→2, run with `ow_c7x_infer.py … --n-in 256 --n-out 4`.
-- With the PRUs: `apps/test-transformer`.
+`Dockerfile.ow` is TI's `scripts/docker/Dockerfile` with a CPU-only PyTorch install.
 
-`ow_*_net.bin` / `ow_*_io.bin` are what `host/ow_c7x_infer.py` stages into the mailbox.
-
-## How the artifacts were compiled (x86 + edgeai-tidl-tools, in the TIDL Docker container)
-Artifact compile (like the firmware build) needs TI's x86 TIDL tools — it is **not** done on the
-board. Reference flow (edgeai-tidl-tools **`11_02_20_00`**, **SOC `J721E`**, onnxruntime 1.23.0; the image is
-built from `Dockerfile.ow` here, a CPU-only-torch variant of TI's Dockerfile, container `tidl1102`),
-repo bind-mounted at `/home/root`:
+Copy the generator and compile scripts into the clone (mounted at `/home/root`) and run them.
+`docker exec` does not load the container's shell environment, so pass the variables explicitly;
+without `LD_LIBRARY_PATH` the TIDL provider silently falls back to the CPU.
 
 ```bash
-# NOTE: docker exec does NOT source the container env -> you MUST pass LD_LIBRARY_PATH too,
-# else the TIDL EP silently falls back to CPU ("libvx_tidl_rt.so: cannot open shared object file").
 E="-e SOC=J721E -e TIDL_TOOLS_PATH=/home/root/tools/J721E/tidl_tools -e LD_LIBRARY_PATH=/home/root/tools/J721E/tidl_tools"
-docker exec $E tidl1102 python3 /home/root/gen_mlp32x4.py       # -> mlp32x4.onnx + prints FLOAT REF
-docker exec $E tidl1102 python3 /home/root/compile_mlp32x4.py   # -> mlp32x4_artifacts/subgraph_0_tidl_{net,io_1}.bin
-# rename the two subgraph_0_* bins to ow_mlp32x4_net.bin / ow_mlp32x4_io.bin
-# (compile must print PROVIDERS with 'TIDLExecutionProvider' and allowedNode.txt must show the
-#  whole net in one subgraph -- a CPU fallback means it would NOT run on our fleet-free firmware.)
+
+docker exec $E tidl python3 /home/root/gen_tiny_mlp.py               # tiny_mlp.onnx, prints the float reference
+docker exec $E tidl python3 /home/root/compile_tiny.py               # tiny_artifacts/
+
+docker exec $E tidl python3 /home/root/gen_tiny_transformer.py 14 opt    # opset 14, then TI's ONNX optimizer
+docker exec $E tidl python3 /home/root/compile_tiny_transformer.py 8     # 8-bit; also runs TI's PC emulation
 ```
+Each compile writes `subgraph_0_tidl_net.bin` and `subgraph_0_tidl_io_1.bin` to its artifacts
+folder. Rename them to `<name>_net.bin` and `<name>_io.bin`.
 
-The 16→8 float reference: `y = [0, 0.3083, 0.1019, 0.0454, 0, 0.2057, 0.2034, 0]` (see
-`host/ow_c7x_infer.py` `REF`).
+### Requirements for a model to run on this firmware
+- **Fully offloaded.** The compile must report every node assigned to the C7x in a single
+  subgraph. A node left on the CPU cannot run here, because there is no ONNX Runtime on the
+  target.
+- **`"advanced_options:add_data_convert_ops": 3`.** This makes the network's own input and output
+  float32, which is what the firmware exchanges. With release 11.02 it is also required for
+  calibration to succeed.
+- **One float32 input and one float32 output, at most 1024 elements each.**
+- **Transformers:** run TI's ONNX model optimizer (`tidl_onnx_model_optimizer.optimize`) on the
+  exported model before compiling, compile with ONNX Runtime graph optimisation disabled
+  (`ORT_DISABLE_ALL`), and keep Softmax and LayerNorm on the last axis. `gen_tiny_transformer.py`
+  and `compile_tiny_transformer.py` do all three.
 
-## Variable-size proof on hardware (2026-06-25, boneai64-0, PSDK 10.1 firmware + artifacts)
-The 32→4 model run on the **variable-size firmware** (`vx_app_rtos_linux_c7x_1.out`), first invoke
-after a fresh boot, with the host staging `INLEN=32`/`OUTLEN=4`:
+## Expected results
+Fixed ramp input, 8-bit artifacts, measured on the C7x. For the tiny MLP and the transformer the
+C7x output is identical to TI's x86 emulation of the same artifacts.
 
-```bash
-python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_mlp32x4_net.bin tidl/ow/models/ow_mlp32x4_io.bin \
-        --n-in 32 --n-out 4
-# create_st=0 invoke_st=0 status=0 invoke#=1
-# output    = [0.0000, 0.0000, 0.7479, 0.0000]
-# FLOAT REF = [0,      0,      0.7459, 0     ]   -> max|abs err| 0.0020 (int8 quant; ReLU zeros exact)
-```
+| Network | Float reference | C7x output | Max abs error |
+|---|---|---|---|
+| Tiny MLP | `[0, 0.3083, 0.1019, 0.0454, 0, 0.2057, 0.2034, 0]` | `[0, 0.3141, 0.1257, 0.0389, 0, 0.2034, 0.2513, 0]` | 0.0479 |
+| MLP 32 → 4 | `[0, 0, 0.7459, 0]` | `[0, 0, 0.7479, 0]` | 0.0020 |
+| Minimal transformer | `[0.3718, -0.8467, 0.8627, -0.0671]` | `[0.3596, -0.8446, 0.8446, -0.0585]` | 0.0181 |
 
-This confirms an off-size model (≠ 16/8) runs end-to-end with **no firmware rebuild** — the firmware
-sized its mailbox copies from the staged `INLEN`/`OUTLEN`. Models with I/O > 1024 are not supported
-without raising `OW_N_*_MAX` + a board re-validation (see `../README.md`).
+The error is 8-bit quantisation. A fully-connected (`Gemm`) layer quantises more accurately than
+the 1×1-convolution form used in the two MLP examples: 0.0058 against 0.0479 for the same 16 → 8
+weights.

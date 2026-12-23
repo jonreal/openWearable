@@ -1,27 +1,20 @@
 # TI component manifest — pinned versions
 
-> **Two version lines are in this repo (since 2026-12-23).**
-> - **`tidl/ow` (fleet-free, the default path) is on PSDK 11.02** — see the table directly below.
-> - **`tidl/vision-apps` (the fleet) and the board's `~/tidl` ONNX Runtime install are still on
->   PSDK 10.1** — everything from "Everything below is pinned…" onward describes that line. It has
->   not been ported; the 10.1 fleet C7x image and the 11.02 fleet-free image are alternatives for
->   the same core, not used together.
+This repository uses two TI SDK versions. The fleet-free firmware in `tidl/ow` is built on
+Processor SDK RTOS 11.02; the `vision_apps` fleet in this directory is built on 10.1. They are
+alternative firmware for the same C7x core.
 
-## `tidl/ow` — PSDK 11.02 line
+## `tidl/ow` — fleet-free firmware
 
-| Component | Version / tag | Used for |
-|---|---|---|
-| **PSDK-RTOS J721E** | `11.02.02.04` (`pdk_jacinto_11_02_02_10`, `mmalib_11_02_00_11`, TIDL `REL.PSDK.ANALYTICS.11.02.02.06`) | fleet-free C7x firmware (`tidl/ow/Makefile`) |
-| **C7000 CGT** (`cl7x`) | `5.0.0.LTS` | C7x firmware |
-| **edgeai-tidl-tools** | tag `11_02_20_00`, SOC `J721E`, tools `REL.TIDL.11.02.20.02`, onnxruntime `1.23.0` | per-model artifact compile (x86, Docker — `tidl/ow/models/Dockerfile.ow`) |
-| **Board** | unchanged: Debian 12, kernel `6.12.57-ti-arm64-r64`, boot firmware TIFS `10.0.1` (ABI 3.1), same device tree | — |
+| Component | Version | Source | Used for |
+|---|---|---|---|
+| **Processor SDK RTOS J721E** | `11.02.02.04` | <https://www.ti.com/tool/download/PROCESSOR-SDK-RTOS-J721E/11.02.02.04> | C7x firmware build (`tidl/ow/Makefile`) |
+| **C7000 CGT** (`cl7x`) | `5.0.0.LTS` | <https://www.ti.com/tool/C7000-CGT> | C7x firmware |
+| **edgeai-tidl-tools** | tag `11_02_20_00`, device `J721E` (ONNX Runtime 1.23.0) | <https://github.com/TexasInstruments/edgeai-tidl-tools> | per-model artifact compile (x86, Docker) |
 
-Downloads (no TI login needed): PSDK-RTOS
-`https://dr-download.ti.com/software-development/software-development-kit-sdk/MD-bA0wfI4X2g/11.02.02.04/ti-processor-sdk-rtos-j721e-evm-11_02_02_04.tar.gz`;
-C7000 CGT
-`https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-707zYe3Rik/5.0.0.LTS/ti_cgt_c7000_5.0.0.LTS_linux-x64_installer.bin`.
+The board keeps its stock Debian image, kernel, boot firmware and the openWearable device tree.
 
-## `tidl/vision-apps` — PSDK 10.1 line
+## `tidl/vision-apps` — `vision_apps` fleet
 
 Everything below is **pinned to the PSDK 10.01.00.04 (10.1.0 GA) line.** The firmware, the A72
 runtime libs, and the model-compile tools must all be the same 10.1.0 version or the TISCI/ABI

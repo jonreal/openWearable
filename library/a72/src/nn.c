@@ -47,7 +47,7 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 #define DONE_MAGIC  0xC7C7DD01u
 
 // Free-running pace (~500 Hz). Bounds A72/C7x load; becomes a runtime param when
-// inference cost matters (see notes/milestone-1-hetero/C7X-MLP-EXEC-PLAN.md).
+// inference cost matters.
 #define NN_PERIOD_US          2000
 // The FIRST invoke triggers TIDLRT_create on the C7x (allocate 16 memrecs, init
 // MMA/DRU) -- seconds, not ms. A short timeout here fires mid-create and re-kicks

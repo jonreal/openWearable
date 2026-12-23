@@ -64,8 +64,7 @@ def main():
     m[DONE:DONE + 4] = struct.pack("<I", 0)
     # Clear ONLY the create/probe markers (written after READY); NOT the OW_DBG boot markers
     # (0x40-0x6C, written at boot before we run) and NOT the log header.
-    # The mailbox is DDR and survives a warm reboot, so anything not cleared here can show
-    # a PREVIOUS boot's values (this once made a hung invoke look like "algProcess returned").
+    # The mailbox is DDR and keeps its contents across a warm reboot; clear what this run reads.
     m[0x80:0x80 + 0x80] = b"\x00" * 0x80              # create + AllocMemRecords + invoke probes
     m[OUTPUT:OUTPUT + n_out * 4] = b"\x00" * (n_out * 4)   # stale output from an earlier run
     m[0x200:0x200 + 0x800] = b"\x00" * 0x800          # firmware text log

@@ -87,7 +87,8 @@ of their compilers run natively on the board:
   no aarch64 build. Build the DSP firmware on an x86_64 Linux machine (PC, VM, or container)
   and copy the resulting ELF into the board's `/lib/firmware/`; remoteproc loads it like any
   other firmware. On that x86_64 host, install:
-  - **C7000 CGT** (`cl7x`) — <https://www.ti.com/tool/C7000-CGT>.
+  - **C7000 CGT** (`cl7x`) — <https://www.ti.com/tool/C7000-CGT>. Versions are pinned in
+    [`tidl/vision-apps/MANIFEST.md`](../tidl/vision-apps/MANIFEST.md).
   - **C6000 CGT** (`cl6x`) — for C66x, when needed.
   - **TI J721E MCU+ / PSDK-RTOS SDK** — device startup, linker command files, the remoteproc
     **resource table**, plus **MMALIB** / **TIDL** for the MMA.
