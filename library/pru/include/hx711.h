@@ -32,6 +32,7 @@ typedef struct {
   uint8_t dout_pin;
   uint8_t gain;
   int32_t value;
+  uint32_t count;   // conversions read so far (advances at the chip's 10/80 SPS)
 } hx711_t;
 
 // Digital input reg. ---------------------------------------------------------

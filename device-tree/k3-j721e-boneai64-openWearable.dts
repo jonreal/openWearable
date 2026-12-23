@@ -613,6 +613,17 @@
 		>;
 	};
 
+	/* pru0_1 HX711 bridge ADC (test-hx711), bit-banged on two PRG0_PRU1 pads.
+	 * PD_SCK is a PRU output (mux 0, PRU1 __R30 bit 6); DOUT is a PRU input
+	 * (mux 1, PRU1 __R31 bit 7), pulled up so an unconnected line reads
+	 * "not ready" instead of floating. Applied via &icssg0 pinctrl-0 below. */
+	pru0_1_hx711_pins_default: pru0-1-hx711-default-pins {
+		pinctrl-single,pins = <
+			J721E_IOPAD(0x118, PIN_OUTPUT, 0) /* (AC26) PRG0_PRU1_GPO6 P8.39 R30.6 PD_SCK */
+			J721E_IOPAD(0x11c, PIN_INPUT_PULLUP, 1) /* (AA24) PRG0_PRU1_GPI7 P8.40 R31.7 DOUT */
+		>;
+	};
+
 	/* CLKIN for the ADS131M08 (test-ads131m08): EHRPWM2_A on P9.14 (ball U27,
 	 * gpio0_93). Mode 6 = EHRPWM2_A per the J721E pinmux table (mode 7 = gpio0_93);
 	 * this group only routes the pad. The R5F (epwm_j721e) generates + enables the
@@ -1270,7 +1281,7 @@
  * remoteproc enumeration. */
 &icssg0 {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pru0_1_valve_pins_default>;
+	pinctrl-0 = <&pru0_1_valve_pins_default>, <&pru0_1_hx711_pins_default>;
 };
 
 /* Route EHRPWM2_A to P9.14 for the ADS131M08 CLKIN (test-ads131m08). */

@@ -28,6 +28,7 @@ hx711_t* Hx711InitLoadCell(
   hx711->dout_pin = dout_pin;
   hx711->gain = gain;
   hx711->value = 0;
+  hx711->count = 0;
 
   // Set the clock pin low initially
   __R30 &= ~(1 << clk_pin);
@@ -51,7 +52,7 @@ void Hx711Free(hx711_t* hx711) {
 
 
 // Read a 24-bit value from the HX711 using __R30 and __R31 directly
-int32_t Hx711Read(hx711_t* hx711) {
+int32_t Hx711Sample(hx711_t* hx711) {
   uint32_t data = 0;
 
   // If data is not ready return previous value
@@ -87,5 +88,6 @@ int32_t Hx711Read(hx711_t* hx711) {
 
   // Convert the raw data to fixed-point format and store in hx711->value
   hx711->value = (int32_t) data;
+  hx711->count++;
   return hx711->value;
 }
