@@ -24,6 +24,8 @@ typedef struct {
   i2cmux_t* mux;
   uint8_t mux_channel;
   uint8_t i2c_address;
+  fix16_t last;             // last good value, returned when a read fails
+  uint32_t drops;           // consecutive failed reads
 } pressure_sensor_t;
 
 // Public
@@ -31,6 +33,6 @@ pressure_sensor_t* PressureSensorInit(i2cmux_t* mux,
                                       uint8_t mux_channel,
                                       uint8_t i2c_address);
 void PressureSensorFree(pressure_sensor_t* sensor);
-fix16_t PressureSensorSample(const pressure_sensor_t* sensor);
+fix16_t PressureSensorSample(pressure_sensor_t* sensor);
 
 #endif /* _HSCSANN150PG2A3_H_ */

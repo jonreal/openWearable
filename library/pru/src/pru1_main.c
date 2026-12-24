@@ -23,11 +23,15 @@
 #include "mem_types.h"
 #include "hw_types.h"
 #include "pruloop.h"
+#include "error.h"
 
 // Globals (pru_io) -----------------------------------------------------------
 volatile register uint32_t __R30;
 volatile register uint32_t __R31;
 volatile uint32_t* debug_buff;
+
+// Deadline for the PRU<->PRU seq barrier (see pru0_main.c).
+static const uint32_t PEER_WAIT_BUDGET = 2000000u;
 
 // Prototypes ----------------------------------------------------------------
 void initialize(pru_mem_t* mem);
@@ -62,52 +66,69 @@ int main(void) {
 
   initialize(&mem);
 
+  // fault reporting: bind THIS core's id + the shared fault record + tick counter
+  // so ErrorRaise() can fail-stop from deep in the drivers.
+  ErrorInit(ERR_CORE_PRU1, &mem.s->fault, &counter.frame);
+
   // Hook handles: a const view (read-only) + a mutable io surface. The stable
   // pointers are set once here; io.s is repointed to the current slot each tick.
   pru_view_t view = { &counter, mem.p, mem.l };
-  pru_io_t   io   = { NULL, &mem.s->pru_ctl };
+  pru_io_t   io   = { NULL, &mem.s->arm, &mem.s->pru1 };
 
-  // wait till enabled
-  while (mem.s->pru_ctl.bit.shdw_enable == 0);
+  // publish readiness, wait for the A72's enable (arm RUN)
+  mem.s->pru1_seq = 0;
+  mem.s->pru1 = PRU_READY;
+  while (!(mem.s->arm & ARM_RUN));
   debugPinLow();
 
+  uint32_t n = 0;
+
   // Control Loop
-  while (mem.s->pru_ctl.bit.shdw_enable) {
+  while ((mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
 
-    // Poll for IEP timer
-    while ((CT_IEP0.cmp_status_reg & 0x1) == 0);
-
-   // while ((CT_INTC.RAW_STATUS_REG0 & (1 << 7)) == 0);
+    // Wait for PRU0 to start the next tick. PRU0 owns the IEP timer and clears
+    // its flag at once, so PRU1 follows PRU0's tick word instead of polling the
+    // same flag: the two cores can then never disagree about which tick it is.
+    // (This is the clock wait: it ends when RUN drops or a fault is raised.)
+    while ((mem.s->pru0_tick == n)
+           && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised);
+    if (!(mem.s->arm & ARM_RUN) || mem.s->fault.raised)
+      break;
 
     // Pre bookkeeping
     debugPinHigh();
+    n = mem.s->pru0_tick;
     io.s = &mem.s->state[counter.index];          // this tick's slot
 
     // Estimate
     Pru1UpdateState(&view, &io);
 
-    // Wait for pru0 to be done
+    // Barrier: wait for pru0 state-done (bounded -- wedged peer -> fail-stop).
     debugPinLow();
-
-
-    while (!(mem.s->pru_ctl.bit.pru0_done));
-
+    uint32_t bw = 0;
+    while (((int32_t)(mem.s->pru0_seq - n) < 0)
+           && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
+      if (++bw > PEER_WAIT_BUDGET) {
+        ErrorRaise(ERR_PRU_PEER_TIMEOUT, n);
+        break;
+      }
+    }
     debugPinHigh();
-    mem.s->pru_ctl.bit.pru0_done = 0;
-
+    if (!(mem.s->arm & ARM_RUN) || mem.s->fault.raised)
+      break;
 
     // Control
     Pru1UpdateControl(&view, &io);
 
-
-    // Post bookkeeping
-    mem.s->pru_ctl.bit.pru1_done = 1;
+    // Post bookkeeping (publish control-done seq)
+    mem.s->pru1_seq = n;
     updateCounters(&counter);
-
-   // while(CT_INTC.RAW_STATUS_REG0 & (1 << 7));
     debugPinLow();
   }
   debugPinLow();
+
+  // (owned-words handshake is single-writer; nothing to unwind)
+
   cleanup();
   __halt();
   return 0;

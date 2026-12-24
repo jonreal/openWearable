@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include "mcspi_j721e.h"
+#include "error.h"
 
 #define HWREG(a) (*((volatile uint32_t *)(uintptr_t)(a)))
 
@@ -59,6 +60,21 @@
  * cast). Set by mcspiInit. */
 static uint32_t s_rxmask = 0xFFFFFFFFu;
 
+/* No wait on the controller may be unbounded: a word that never completes (clock
+ * gated, controller held in reset) must fail-stop the run, not hang the core.
+ * The budget is spins, far above the time any word takes at the slowest clock
+ * divider. Returns 1 when the bits came up, 0 on expiry. */
+#define MCSPI_WAIT_BUDGET  2000000u
+static int wait_set(uint32_t reg, uint32_t mask)
+{
+  uint32_t n = 0u;
+  while ((HWREG(reg) & mask) != mask) {
+    if (++n > MCSPI_WAIT_BUDGET)
+      return 0;
+  }
+  return 1;
+}
+
 uint32_t mcspiHlRev(uint32_t base)
 {
   /* First touch of the controller: a sane (non-zero) IP revision proves the
@@ -73,7 +89,10 @@ void mcspiInit(uint32_t base, uint8_t wl_bits, uint16_t clkdiv, uint8_t mode)
 
   /* Soft reset, then wait for SYSSTATUS.RESETDONE. */
   HWREG(base + MCSPI_SYSCONFIG) = (1u << 1);
-  while ((HWREG(base + MCSPI_SYSSTATUS) & 0x1u) != 0x1u) { }
+  if (!wait_set(base + MCSPI_SYSSTATUS, 0x1u)) {         /* controller not clocked? */
+    ErrorRaise(ERR_SPI_TIMEOUT, base >> 12);
+    return;
+  }
 
   /* Master mode, multi-channel, SPIEN used as CS, functional mode.
    * NOTE: FORCE-based CS-hold does NOT keep SPIEN low across a multi-word frame on
@@ -108,9 +127,15 @@ uint32_t mcspiXfer(uint32_t base, uint32_t tx)
 {
   /* Poll TXS before writing and RXS before reading so each word is serialized.
    * EOT alone does not clear between back-to-back words -> stale/merged RX. */
-  while ((HWREG(base + MCSPI_CH0STAT) & CHSTAT_TXS) == 0u) { }
+  if (!wait_set(base + MCSPI_CH0STAT, CHSTAT_TXS)) {
+    ErrorRaise(ERR_SPI_TIMEOUT, base >> 12);
+    return 0u;
+  }
   HWREG(base + MCSPI_TX0) = tx;
-  while ((HWREG(base + MCSPI_CH0STAT) & CHSTAT_RXS) == 0u) { }
+  if (!wait_set(base + MCSPI_CH0STAT, CHSTAT_RXS)) {
+    ErrorRaise(ERR_SPI_TIMEOUT, base >> 12);
+    return 0u;
+  }
   return HWREG(base + MCSPI_RX0) & s_rxmask;
 }
 

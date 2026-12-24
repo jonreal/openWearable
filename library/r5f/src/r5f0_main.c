@@ -4,6 +4,7 @@
  * PRU0 snapshots it into the ring (one log). The crt0 (r5f_start.S) has a fault
  * handler so an unexpected abort can't silently wedge the core. MPU off. */
 #include <stdint.h>
+#include "error.h"
 #include "r5floop.h"
 #include "r5f_rproc.h"
 #include "rsc_table.h"
@@ -33,16 +34,24 @@ int main(void) {
 
   pru_count_t counter = { 0, 0 };
   sm->r5f_state = (r5f_state_t){0};   // clear the R5F's live output each run; ICSSG RAM persists across fw reload
+  // fault reporting: drivers on this core (SPI, ...) fail-stop the run through
+  // the same shared record the PRUs use.
+  ErrorInit(ERR_CORE_R5F, &sm->fault, &counter.frame);
   R5f0Init(&mem);
 
   r5f_view_t view = { &counter, pm };
-  r5f_io_t   io   = { &sm->r5f_state, &sm->pru_ctl };
+  r5f_io_t   io   = { &sm->r5f_state, &sm->arm };
 
   uint32_t decim = pm->r5f_decimate;   // A72-set; cached (static per run)
   if (decim == 0u) decim = 1u;
   uint32_t last = 0xFFFFFFFFu;
+  int stopped = 0;
   for (;;) {
     if (R5fShutdownRequested()) R5fShutdownAckHalt();   // mailbox first -- always killable
+    if (sm->fault.raised) {                              // fail-stop: clean up once, then idle
+      if (!stopped) { R5f0Cleanup(); stopped = 1; }
+      continue;
+    }
     uint32_t f = sm->state[sm->cbuff_index].frame;       // the shared PRU clock
     if ((f % decim) == 0u && f != last) {
       last = f;

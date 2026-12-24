@@ -29,7 +29,7 @@ PRU_OBJ = $(patsubst $(LIB_DIR)/pru/src/%,$(BUILD_DIR)/%,$(PRU_SRC:.c=.po))
 # Shared, core-agnostic J721E memmap drivers (library/common/src) the PRU archive
 # needs. Listed explicitly (not globbed) so R5F-only drivers in common/ are not
 # pulled into libow_pru.a. mcspi_j721e is used by the PRU comm-bus (McSPI7/6).
-COMMON_PRU_SRC = $(LIB_DIR)/common/src/mcspi_j721e.c
+COMMON_PRU_SRC = $(LIB_DIR)/common/src/mcspi_j721e.c $(LIB_DIR)/common/src/error.c
 COMMON_PRU_OBJ = $(patsubst $(LIB_DIR)/common/src/%,$(BUILD_DIR)/%,$(COMMON_PRU_SRC:.c=.po))
 
 # Libraries

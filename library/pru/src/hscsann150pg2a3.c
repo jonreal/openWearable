@@ -13,6 +13,7 @@
  limitations under the License.
 =============================================================================*/
 
+#include "error.h"
 #include "hscsann150pg2a3.h"
 #include <stdlib.h>
 #include "i2cdriver.h"
@@ -29,6 +30,8 @@ pressure_sensor_t* PressureSensorInit(i2cmux_t* mux,
     sensor->mux_channel = NULL;
   }
   sensor->i2c_address = i2c_address;
+  sensor->last = 0;
+  sensor->drops = 0;
   return sensor;
 }
 
@@ -41,7 +44,7 @@ void PressureSensorFree(pressure_sensor_t* sensor) {
 //          = (bits - 2^14 * 0.1) * Pmax/(2^14*0.8)
 //          = (bits - Kp) * Mp;
 //          K = 2^14*0.1, M = 1.05420 kPa / (0.8 * 2^14)
-fix16_t PressureSensorSample(const pressure_sensor_t* sensor) {
+fix16_t PressureSensorSample(pressure_sensor_t* sensor) {
   const static fix16_t Kp = 0x6666668;
   const static fix16_t Mp = 0x2EE;
   uint8_t buffer[4];
@@ -55,8 +58,21 @@ fix16_t PressureSensorSample(const pressure_sensor_t* sensor) {
     I2cRxBurstNoReg(sensor->mux->i2c, sensor->i2c_address, 4, buffer);
   }
 
+  // Failed read: do not decode garbage. Hold the last good value, and when the
+  // sensor has failed error_max_consecutive_drops times in a row, fail-stop the
+  // run (context = mux channel and i2c address of the sensor that went away).
+  int err = sensor->mux->i2c->last_err;
+  if (err != ERR_NONE) {
+    if (++sensor->drops >= error_max_consecutive_drops)
+      ErrorRaise((error_code_t) err,
+                 ((uint32_t) sensor->mux_channel << 8) | sensor->i2c_address);
+    return sensor->last;
+  }
+  sensor->drops = 0;
+
   uint32_t bits = (((uint32_t) (buffer[0] & ~0xC0)) << 8)
                     | ((uint32_t) buffer[1]);
 
-  return fix16_smul(fix16_ssub(fix16_from_int(bits),Kp),Mp);
+  sensor->last = fix16_smul(fix16_ssub(fix16_from_int(bits),Kp),Mp);
+  return sensor->last;
 }

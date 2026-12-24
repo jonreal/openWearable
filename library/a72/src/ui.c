@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <string.h>
+#include <time.h>
 #include "cpuloop.h"
 #include "log.h"
 #include "pru.h"
@@ -34,7 +35,9 @@ volatile sig_atomic_t input_ready;
 volatile sig_atomic_t sigexit;
 ui_data_t uidata;
 
-static void sigintHandler(int sig) {
+static struct timespec run_deadline;     // end of a -t run; tv_sec 0 = no limit
+
+static void sigintHandler(int sig) {     // Ctrl-C and SIGTERM: end the run cleanly
   sigexit = 1;
   signal(sig, SIG_IGN);
 }
@@ -87,6 +90,7 @@ ui_flags_t UiInitFlags(void) {
   f.nn_net[0] = '\0';
   f.nn_io[0] = '\0';
   f.dsp_core = 0;    // C66x filter service off unless -p is given
+  f.run_seconds = 0; // no run-time limit unless -t is given
   f.app[0] = '\0';
   return f;
 }
@@ -94,7 +98,9 @@ ui_flags_t UiInitFlags(void) {
 int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
 
   sigexit = 0;
+  run_deadline.tv_sec = 0;
   signal(SIGINT, sigintHandler);
+  signal(SIGTERM, sigintHandler);
 
   uidata.flag = flags;
 
@@ -102,6 +108,7 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
 
   //uidata.rosbuffer[0] = '\0';
   uidata.counter = 0;
+  uidata.pru_mem = pru_mem;
   uidata.cpu_state = &pru_mem->s->cpu_state;
 
   // Set the use_dma flag in the log structure based on the nodma flag
@@ -205,7 +212,7 @@ void UiNewLogFile(char* log_file) {
 void UiPollForUserInput(void) {
   input_ready = 0;
   while (1)
-    if (input_ready || sigexit)
+    if (input_ready || UiShouldExit())
       break;
 }
 
@@ -218,30 +225,54 @@ void UiWelcome(void) {
   getchar();
 }
 
-int UiGetPruCtlBit(const pru_mem_t* pru_mem, unsigned char n) {
-  return ((pru_mem->s->pru_ctl.bit.utility & (1 << n)) == (1 << n));
+// A72->PRU commands (the A72 owns the arm word): set/clear/read own command bits.
+void UiSetCmd(const pru_mem_t* pru_mem, uint32_t mask) {
+  pru_mem->s->arm |= mask;
+}
+void UiClearCmd(const pru_mem_t* pru_mem, uint32_t mask) {
+  pru_mem->s->arm &= ~mask;
+}
+int UiGetCmd(const pru_mem_t* pru_mem, uint32_t mask) {
+  return (pru_mem->s->arm & mask) != 0;
 }
 
-void UiSetPruCtlBit(const pru_mem_t* pru_mem, unsigned char n) {
-  pru_mem->s->pru_ctl.bit.utility |= (1 << n);
+// PRU->A72 signals (the PRUs own pru0/pru1): read (OR of both cores), or block
+// until the bits reach `value`.
+int UiSignaled(const pru_mem_t* pru_mem, uint32_t mask) {
+  return ((pru_mem->s->pru0 | pru_mem->s->pru1) & mask) != 0;
 }
-
-void UiClearPruCtlBit(const pru_mem_t* pru_mem, unsigned char n) {
-  pru_mem->s->pru_ctl.bit.utility &= ~(1 << n);
-}
-
-void UiPollPruCtlBit(const pru_mem_t* pru_mem, unsigned char n,
-                    unsigned char value) {
-  while (1) {
-    if (sigexit)
+void UiPollSignal(const pru_mem_t* pru_mem, uint32_t mask, int value) {
+  while (!UiShouldExit())
+    if (UiSignaled(pru_mem, mask) == (value != 0))
       break;
-    if (value == 1) {
-      if ((pru_mem->s->pru_ctl.bit.utility & (1 << n)) == (1 << n))
-        break;
-    } else {
-      if (!((pru_mem->s->pru_ctl.bit.utility & (1 << n)) == (1 << n)))
-        break;
-    }
+}
+
+// One question for every loop on the A72: should the run end now? True after
+// Ctrl-C or SIGTERM, when a real-time core has raised a fault, or when the run
+// time given with -t has passed. App menus loop on this, so a fault or a time
+// limit ends the app through its normal clean-up instead of leaving it waiting
+// for a key.
+int UiShouldExit(void) {
+  if (sigexit)
+    return 1;
+  if (uidata.pru_mem && uidata.pru_mem->s->fault.raised)
+    return 1;
+  if (run_deadline.tv_sec != 0) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec > run_deadline.tv_sec ||
+        (now.tv_sec == run_deadline.tv_sec && now.tv_nsec >= run_deadline.tv_nsec))
+      return 1;
+  }
+  return 0;
+}
+
+// Start the -t clock (called when the control loop is enabled). 0 = no limit.
+void UiStartRunClock(void) {
+  run_deadline.tv_sec = 0;
+  if (uidata.flag.run_seconds > 0) {
+    clock_gettime(CLOCK_MONOTONIC, &run_deadline);
+    run_deadline.tv_sec += uidata.flag.run_seconds;
   }
 }
 

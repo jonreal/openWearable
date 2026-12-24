@@ -31,10 +31,6 @@
 
 volatile sig_atomic_t doneFlag;
 
-static void sigintHandler(int sig) {
-  doneFlag = 1;
-  signal(sig, SIG_IGN);
-}
 
 // ---------------------------------------------------------------------------
 int main(int argc, char **argv) {
@@ -53,7 +49,8 @@ int main(int argc, char **argv) {
   char netfile[256] = {0};
   char iofile[256] = {0};
   int dspCore = 0;
-  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:")) != -1) {
+  int runSeconds = 0;
+  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:t:")) != -1) {
     switch (c) {
       case 'v':
         uiflags.debug = 1;
@@ -92,6 +89,10 @@ int main(int argc, char **argv) {
       case 'i':
         snprintf(iofile, sizeof(iofile), "%s", optarg);
         printf("\nC7x io file: %s.\n\n", iofile);
+        break;
+      case 't':
+        runSeconds = atoi(optarg);
+        printf("\nRun time limit: %d s.\n\n", runSeconds);
         break;
       case 'p':
         dspCore = atoi(optarg);
@@ -154,6 +155,7 @@ int main(int argc, char **argv) {
   uiflags.show_stats = statsFlag;
   uiflags.nn_enable = nnFlag;
   uiflags.dsp_core = dspCore;
+  uiflags.run_seconds = runSeconds;
   snprintf(uiflags.app, sizeof(uiflags.app), "%s", FWSUFFIX);
   if (nnFlag) {
     if (iofile[0] == '\0') {
@@ -170,28 +172,47 @@ int main(int argc, char **argv) {
     return -1;
   }
 
-  if (uiflags.debug) {
+  // Both PRUs must have finished their init before the loop is enabled.
+  if (PruWaitReady(pru_mem.s) != 0) {
+    printf("PRU firmware did not come up.\n");
+    UiCleanup();
+    return -1;
+  }
+  pru_mem.s->fault.raised = 0;   // clear a stale record before the run
 
-    PruEnable(1, &pru_mem.s->pru_ctl);
-    R5fInit(FWSUFFIX);   // PRU ticking -> ICSSG clocked; stop park + load control fw
-    signal(SIGINT, sigintHandler);
+  PruEnable(1, pru_mem.s);
+  UiStartRunClock();
+  R5fInit(FWSUFFIX);   // PRU ticking -> ICSSG clocked; stop park + load control fw
+
+  if (uiflags.debug) {
     circbuff_t* cb = LogNewCircBuff();
-    while (!doneFlag) {
+    while (!UiShouldExit()) {
       LogDebugWriteState(pru_mem.s, cb, buff);
     }
     PruPrintDebugBuffer(pru_mem.p->debug_buff);
-    R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
-    PruEnable(0, &pru_mem.s->pru_ctl);
-    PruRestart();
   } else {
-    PruEnable(1, &pru_mem.s->pru_ctl);
-    R5fInit(FWSUFFIX);   // PRU ticking -> ICSSG clocked; stop park + load control fw
-    if ((UiLoop(&pru_mem) == 1) | (doneFlag)){
-      R5fCleanup();   // stop the R5F before the PRU
-      PruEnable(0, &pru_mem.s->pru_ctl);
-      PruRestart();
-    }
+    UiLoop(&pru_mem);
+  }
+
+  // Every way out ends here: the menu's exit, Ctrl-C / SIGTERM, the -t limit, or
+  // a fault raised by a real-time core (which has already stopped both PRUs).
+  if (UiLogging())
+    UiStopAndSaveLog();
+  R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
+  PruEnable(0, pru_mem.s);
+  PruRestart();
+
+  int faulted = pru_mem.s->fault.raised;
+  if (faulted) {
+    static const char* const core_name[] = { "PRU0", "PRU1", "A72", "R5F" };
+    unsigned core = pru_mem.s->fault.core;
+    fprintf(stderr,
+            "\n[FAULT] run stopped: code=%u core=%s context=0x%06x frame=%u\n",
+            (unsigned) pru_mem.s->fault.code,
+            core < 4 ? core_name[core] : "?",
+            (unsigned) pru_mem.s->fault.context,
+            (unsigned) pru_mem.s->fault.frame);
   }
   UiCleanup();
-  return 0;
+  return faulted ? 2 : 0;
 }

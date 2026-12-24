@@ -26,11 +26,18 @@
 #include "i2cdriver.h"
 #include "spidriver.h"
 #include "pruloop.h"
+#include "error.h"
 
 // Globals (pru_io) -----------------------------------------------------------
 volatile register uint32_t __R30;
 volatile register uint32_t __R31;
 volatile uint32_t* debug_buff;
+
+// Deadline for the PRU<->PRU seq barrier: if the peer stops advancing its seq (a
+// wedge the per-driver bounds didn't catch, or an unanticipated one), fail-stop
+// instead of spinning forever. Tens of ms of spins -- far above any legitimate
+// one-tick wait (hundreds of us), so it never false-trips.
+static const uint32_t PEER_WAIT_BUDGET = 2000000u;
 
 // Prototypes -----------------------------------------------------------------
 void initialize(pru_mem_t* mem);
@@ -59,42 +66,59 @@ int main(void) {
 
   initialize(&mem);
 
+  // fault reporting: bind THIS core's id + the shared fault record + tick counter,
+  // so drivers running on PRU0 can fail-stop. The PRUs are interchangeable, so
+  // both mains bind the same record with their own core id.
+  ErrorInit(ERR_CORE_PRU0, &mem.s->fault, &counter.frame);
+
   // Hook handles: a const view (read-only) + a mutable io surface. The stable
   // pointers are set once here; io.s is repointed to the current slot each tick.
   pru_view_t view = { &counter, mem.p, mem.l };
-  pru_io_t   io   = { NULL, &mem.s->pru_ctl };
+  pru_io_t   io   = { NULL, &mem.s->arm, &mem.s->pru0 };
 
-  // wait till enabled
-  while (mem.s->pru_ctl.bit.enable == 0);
-  mem.s->pru_ctl.bit.shdw_enable = mem.s->pru_ctl.bit.enable;
+  // publish readiness, wait for the A72's enable (arm RUN)
+  mem.s->pru0_tick = 0;
+  mem.s->pru0_seq = 0;
+  mem.s->pru0 = PRU_READY;
+  while (!(mem.s->arm & ARM_RUN));
   clearIepInterrupt();
 
   startTimer();
 
+  uint32_t n = 0;
+
   // Control Loop
-  while (mem.s->pru_ctl.bit.shdw_enable) {
+  while ((mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
 
-    // Poll for interrupt
-    //while ((CT_INTC.RAW_STATUS_REG0 & (1 << 7)) == 0);
-
+    // Poll for the IEP timer: PRU0 owns the tick
     while ((CT_IEP0.cmp_status_reg & 0x1) == 0);
 
     // Pre bookkeeping
     clearTimerFlag();
     debugPinHigh();
-    mem.s->pru_ctl.bit.shdw_enable = mem.s->pru_ctl.bit.enable;
+    n++;
+    mem.s->pru0_tick = n;                         // PRU1 starts its tick on this
     mem.s->state[counter.index].frame = counter.frame;
     io.s = &mem.s->state[counter.index];          // this tick's slot
 
     // Estimate
     Pru0UpdateState(&view, &io);
 
-    // Wait for pru1 to be done
-    mem.s->pru_ctl.bit.pru0_done = 1;
+    // Barrier: publish state-done seq, wait for pru1 control-done (bounded --
+    // a wedged peer that stops advancing pru1_seq must fail-stop, not hang us).
+    mem.s->pru0_seq = n;
     debugPinLow();
-    while(!(mem.s->pru_ctl.bit.pru1_done));
+    uint32_t bw = 0;
+    while (((int32_t)(mem.s->pru1_seq - n) < 0)
+           && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
+      if (++bw > PEER_WAIT_BUDGET) {
+        ErrorRaise(ERR_PRU_PEER_TIMEOUT, n);   // peer wedged -> fail-stop both cores
+        break;
+      }
+    }
     debugPinHigh();
-    mem.s->pru_ctl.bit.pru1_done = 0;
+    if (!(mem.s->arm & ARM_RUN) || mem.s->fault.raised)
+      break;
 
     // Control
     Pru0UpdateControl(&view, &io);
@@ -112,6 +136,9 @@ int main(void) {
     debug_buff[0]++;
  }
   debugPinLow();
+
+  // (owned-words handshake is single-writer; nothing to unwind)
+
   cleanup();
   __halt();
   return 0;
@@ -175,8 +202,8 @@ void memInit(pru_mem_t* mem) {
   mem->l = (lut_mem_t*) (sharedram_base + lut_ram_offset);
   debug_buff = &(mem->p->debug_buff[0]);
 
-  // Clear clt bits
-  mem->s->pru_ctl.reg = 0;
+  // (signal words are owned: the A72 clears them when it maps the memory, and
+  //  each core writes only its own)
 
   // Zero State
   for (uint32_t i=0; i<STATE_BUFF_LEN; i++) {

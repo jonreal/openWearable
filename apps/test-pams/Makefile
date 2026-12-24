@@ -173,10 +173,10 @@ $(BUILD_DIR)/$(PRU1_TARGET).elf: $(BUILD_DIR)/$(PRU1_TARGET).po $(APP_PRU_OBJ) $
 
 # Build R5F0 firmware (lockstep core: r5f0_main + app hooks + bus drivers + crt0; single GNU ld step)
 R5F_DRV_SRC = $(COMMON_CSRC_DIR)/i2c_j721e.c
-$(BUILD_DIR)/$(R5F0_FW): $(R5F_CSRC_DIR)/$(R5F0_TARGET).c $(R5F_CSRC_DIR)/r5f_start.S $(R5F_DRV_SRC) $(APP_R5F_SRC) R5F0_$(ARCH).ld
+$(BUILD_DIR)/$(R5F0_FW): $(R5F_CSRC_DIR)/$(R5F0_TARGET).c $(R5F_CSRC_DIR)/r5f_start.S $(COMMON_CSRC_DIR)/error.c $(R5F_DRV_SRC) $(APP_R5F_SRC) R5F0_$(ARCH).ld
 	@echo "$(C1) \n Linking r5f0... $(RESET)"
 	@mkdir -p $(BUILD_DIR)
-	$(R5F_CC) $(R5F_CFLAGS) -T R5F0_$(ARCH).ld $(R5F_CSRC_DIR)/$(R5F0_TARGET).c $(R5F_CSRC_DIR)/r5f_start.S $(R5F_DRV_SRC) $(APP_R5F_SRC) -o $@
+	$(R5F_CC) $(R5F_CFLAGS) -T R5F0_$(ARCH).ld $(R5F_CSRC_DIR)/$(R5F0_TARGET).c $(R5F_CSRC_DIR)/r5f_start.S $(COMMON_CSRC_DIR)/error.c $(R5F_DRV_SRC) $(APP_R5F_SRC) -o $@
 
 # Build CPU objects
 $(BUILD_DIR)/%.o: $(CSRC_DIR)/%.c

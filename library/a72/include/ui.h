@@ -35,6 +35,7 @@ typedef struct {
   char nn_io[256];  // io descriptor path
   int dsp_core;     // C66x core for the filter service (-p 1|2); 0 = off
   char app[64];     // app name (firmware suffix), to find the app's own C66x image
+  int run_seconds;  // -t <seconds>: end the run by itself after this long; 0 = no limit
 } ui_flags_t;
 
 typedef struct {
@@ -60,11 +61,13 @@ void UiStopAndSaveLog(void);
 
 void UiWelcome(void);
 void UiPollForUserInput(void);
-int UiGetPruCtlBit(const pru_mem_t* pru_mem, unsigned char n);
-void UiSetPruCtlBit(const pru_mem_t* pru_mem, unsigned char n);
-void UiClearPruCtlBit(const pru_mem_t* pru_mem, unsigned char n);
-void UiPollPruCtlBit(const pru_mem_t* pru_mem, unsigned char n,
-                     unsigned char value);
+void UiSetCmd(const pru_mem_t* pru_mem, uint32_t mask);    // A72->PRU: assert command
+void UiClearCmd(const pru_mem_t* pru_mem, uint32_t mask);  // A72->PRU: deassert command
+int  UiGetCmd(const pru_mem_t* pru_mem, uint32_t mask);    // read own command bit
+int  UiSignaled(const pru_mem_t* pru_mem, uint32_t mask);  // PRU->A72 signal (either core)
+void UiPollSignal(const pru_mem_t* pru_mem, uint32_t mask, int value);
+int  UiShouldExit(void);     // Ctrl-C / SIGTERM, a raised fault, or the -t limit: end the run
+void UiStartRunClock(void);  // start the -t clock
 
 int UiLogging(void);
 

@@ -21,6 +21,7 @@
 #include "hw_hsi2c.h"
 #include "hsi2c.h"
 #include "i2cdriver.h"
+#include "error.h"
 
 extern volatile uint32_t* debug_buff;
 
@@ -34,9 +35,47 @@ static void I2cClearInterrupts(uint32_t regmap)
   HWREG(regmap + 0x30) = 0x7FFF;
 }
 
+static const uint32_t I2C_WAIT_BUDGET = 20000u;  // spin cap; fires only on a fault
+
+// Bounded wait for an interrupt-status flag. Returns ERR_NONE, or a fault code
+// on a peripheral error (NACK/AL/AERR/ROVR) or budget expiry.
+static int I2cWaitFlag(uint32_t regmap, uint32_t flag)
+{
+  uint32_t n = 0;
+  while (!(I2CMasterIntStatusEx(regmap, flag))) {
+    if (I2CMasterErr(regmap))
+      return ERR_I2C_NACK;
+    if (++n > I2C_WAIT_BUDGET)
+      return ERR_I2C_TIMEOUT;
+  }
+  return ERR_NONE;
+}
+
+// Bounded wait for the bus to go free.
+static int I2cWaitBusFree(uint32_t regmap)
+{
+  uint32_t n = 0;
+  while (I2CMasterBusBusy(regmap)) {
+    if (++n > I2C_WAIT_BUDGET)
+      return ERR_I2C_TIMEOUT;
+  }
+  return ERR_NONE;
+}
+
+// Record a fault on the handle and abort the transaction cleanly. The caller
+// (a sensor or actuator class) decides what a failed transfer means: it reads
+// i2c->last_err and raises the fail-stop when its own tolerance is used up.
+static void I2cFault(i2c_t* i2c, int err)
+{
+  i2c->last_err = err;
+  I2CMasterStop(i2c->regmap);
+  I2cClearInterrupts(i2c->regmap);
+}
+
 i2c_t* I2cInit(uint8_t channel)
 {
   i2c_t* i2c = malloc(sizeof(i2c_t));
+  i2c->last_err = 0;
 
   /* J721E MAIN I2C: base = 0x02000000 + channel*0x10000 (channel N -> I2C N,
    * e.g. channel 2 -> I2C2 @ 0x02020000, header P9.19/P9.20). Unlike AM335x we
@@ -80,8 +119,11 @@ void I2cCleanUp(i2c_t* i2c)
   free(i2c);
 }
 
-uint8_t I2cRxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg)
+uint8_t I2cRxByte(i2c_t* i2c, uint8_t addr, uint8_t reg)
 {
+  int err;
+
+  i2c->last_err = 0;
   uint8_t rtn = 0;
 
   I2cClearInterrupts(i2c->regmap);
@@ -101,13 +143,13 @@ uint8_t I2cRxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg)
                                   | I2C_INT_ADRR_READY_ACESS);
 
   /* Make sure bus is free */
-  while(I2CMasterBusBusy(i2c->regmap));
+  if ((err = I2cWaitBusFree(i2c->regmap))) { I2cFault(i2c, err); return 0; }
 
   /* Start condition */
   I2CMasterStart(i2c->regmap);
 
   /* Wait for transmit ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_TRANSMIT_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_TRANSMIT_READY))) { I2cFault(i2c, err); return 0; }
 
   /* Write devive register (devReg) to fifo */
   I2CMasterDataPut(i2c->regmap, reg);
@@ -116,7 +158,7 @@ uint8_t I2cRxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg)
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_TRANSMIT_READY);
 
   /* Wait for registers ready int */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return 0; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);
@@ -131,7 +173,7 @@ uint8_t I2cRxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg)
   I2CMasterStart(i2c->regmap);
 
   /* Wait for receive ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_RECV_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_RECV_READY))) { I2cFault(i2c, err); return 0; }
 
   /* Get data from fifo */
   rtn = I2CMasterDataGet(i2c->regmap);
@@ -147,9 +189,12 @@ uint8_t I2cRxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg)
   return rtn;
 }
 
-void I2cRxBurst(const i2c_t* i2c,
+void I2cRxBurst(i2c_t* i2c,
                   uint8_t addr, uint8_t reg, uint16_t len, uint8_t *buffer)
 {
+  int err;
+
+  i2c->last_err = 0;
   uint16_t i = 0;
 
   I2cClearInterrupts(i2c->regmap);
@@ -169,13 +214,13 @@ void I2cRxBurst(const i2c_t* i2c,
                                   | I2C_INT_ADRR_READY_ACESS);
 
   /* Make sure bus is free */
-  while(I2CMasterBusBusy(i2c->regmap));
+  if ((err = I2cWaitBusFree(i2c->regmap))) { I2cFault(i2c, err); return; }
 
   /* Start condition */
   I2CMasterStart(i2c->regmap);
 
   /* Wait for transmit ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_TRANSMIT_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_TRANSMIT_READY))) { I2cFault(i2c, err); return; }
 
   /* Write devive register (devReg) to fifo */
   I2CMasterDataPut(i2c->regmap, reg);
@@ -184,7 +229,7 @@ void I2cRxBurst(const i2c_t* i2c,
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_TRANSMIT_READY);
 
   /* Wait for registers ready int */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);
@@ -201,7 +246,7 @@ void I2cRxBurst(const i2c_t* i2c,
   while(I2CDataCountGet(i2c->regmap) != 0){
 
     /* Wait for receive ready */
-    while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_RECV_READY)));
+    if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_RECV_READY))) { I2cFault(i2c, err); return; }
 
     buffer[i++] = I2CMasterDataGet(i2c->regmap);
 
@@ -210,7 +255,7 @@ void I2cRxBurst(const i2c_t* i2c,
   }
 
   /* Wait for registers ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);
@@ -223,8 +268,11 @@ void I2cRxBurst(const i2c_t* i2c,
 
 
 
-void I2cTxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
+void I2cTxByte(i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
 {
+  int err;
+
+  i2c->last_err = 0;
   I2cClearInterrupts(i2c->regmap);
 
   /* Slave address */
@@ -242,13 +290,13 @@ void I2cTxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
                                   | I2C_INT_ADRR_READY_ACESS);
 
   /* Make sure bus is free */
-  while(I2CMasterBusBusy(i2c->regmap));
+  if ((err = I2cWaitBusFree(i2c->regmap))) { I2cFault(i2c, err); return; }
 
   /* Start condition */
   I2CMasterStart(i2c->regmap);
 
   /* Wait for transmit ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_TRANSMIT_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_TRANSMIT_READY))) { I2cFault(i2c, err); return; }
 
   /* Write devive register (devReg) to fifo */
   I2CMasterDataPut(i2c->regmap, reg);
@@ -257,7 +305,7 @@ void I2cTxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_TRANSMIT_READY);
 
   /* Wait for transmit ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_TRANSMIT_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_TRANSMIT_READY))) { I2cFault(i2c, err); return; }
 
   /* Write payload to fifo */
   I2CMasterDataPut(i2c->regmap, tx);
@@ -266,7 +314,7 @@ void I2cTxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_TRANSMIT_READY);
 
   /* Wait for registers ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);
@@ -277,8 +325,11 @@ void I2cTxByte(const i2c_t* i2c, uint8_t addr, uint8_t reg, uint8_t tx)
   I2cClearInterrupts(i2c->regmap);
 }
 
-void I2cTxByteNoReg(const i2c_t* i2c, uint8_t addr, uint8_t tx)
+void I2cTxByteNoReg(i2c_t* i2c, uint8_t addr, uint8_t tx)
 {
+  int err;
+
+  i2c->last_err = 0;
   I2cClearInterrupts(i2c->regmap);
 
   /* Slave address */
@@ -296,13 +347,13 @@ void I2cTxByteNoReg(const i2c_t* i2c, uint8_t addr, uint8_t tx)
                                   | I2C_INT_ADRR_READY_ACESS);
 
   /* Make sure bus is free */
-  while(I2CMasterBusBusy(i2c->regmap));
+  if ((err = I2cWaitBusFree(i2c->regmap))) { I2cFault(i2c, err); return; }
 
   /* Start condition */
   I2CMasterStart(i2c->regmap);
 
   /* Wait for transmit ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_TRANSMIT_READY)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_TRANSMIT_READY))) { I2cFault(i2c, err); return; }
 
   /* Write payload (tx) to fifo */
   I2CMasterDataPut(i2c->regmap, tx);
@@ -311,7 +362,7 @@ void I2cTxByteNoReg(const i2c_t* i2c, uint8_t addr, uint8_t tx)
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_TRANSMIT_READY);
 
   /* Wait for registers ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);
@@ -322,9 +373,12 @@ void I2cTxByteNoReg(const i2c_t* i2c, uint8_t addr, uint8_t tx)
   I2cClearInterrupts(i2c->regmap);
 }
 
-void I2cRxBurstNoReg(const i2c_t* i2c,
+void I2cRxBurstNoReg(i2c_t* i2c,
                 uint8_t addr, uint16_t len, uint8_t *buffer)
 {
+  int err;
+
+  i2c->last_err = 0;
   uint16_t i = 0;
 
   I2cClearInterrupts(i2c->regmap);
@@ -349,7 +403,7 @@ void I2cRxBurstNoReg(const i2c_t* i2c,
   while(I2CDataCountGet(i2c->regmap) != 0){
 
     /* Wait for receive ready */
-    while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_RECV_READY)));
+    if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_RECV_READY))) { I2cFault(i2c, err); return; }
 
     buffer[i++] = I2CMasterDataGet(i2c->regmap);
 
@@ -358,7 +412,7 @@ void I2cRxBurstNoReg(const i2c_t* i2c,
   }
 
   /* Wait for registers ready */
-  while(!(I2CMasterIntStatusEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS)));
+  if ((err = I2cWaitFlag(i2c->regmap, I2C_INT_ADRR_READY_ACESS))) { I2cFault(i2c, err); return; }
 
   /* Clear int */
   I2CMasterIntClearEx(i2c->regmap, I2C_INT_ADRR_READY_ACESS);

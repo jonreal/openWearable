@@ -56,7 +56,7 @@ int PruMemMap(pru_mem_t* pru_mem) {
 
   close(fd);
 
-  PruCtlReset(&pru_mem->s->pru_ctl);
+  PruCtlReset(pru_mem->s);
 
   char buff[1024] = {0,};
   PruSprintMalloc(pru_mem, buff);
@@ -288,8 +288,9 @@ int PruCleanup(void) {
 //
 // Input:   pointer to pru control stuct (pru_ctl_t).
 // ---------------------------------------------------------------------------
-void PruCtlReset(pru_ctl_t* ctl) {
-  ctl->reg = 0x00;
+void PruCtlReset(shared_mem_t* s) {
+  s->arm = 0; s->pru0 = 0; s->pru1 = 0;
+  s->pru0_tick = 0; s->pru0_seq = 0; s->pru1_seq = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -318,11 +319,30 @@ void PruSprintMalloc(const pru_mem_t* pru_mem, char* buff) {
 //
 //  This function sets the enbable bit in the flow bit feild to 1 (enable).
 // ---------------------------------------------------------------------------
-void PruEnable(int en, pru_ctl_t* ctl) {
+void PruEnable(int en, shared_mem_t* s) {
   if (en == 1)
-    ctl->bit.enable = 1;
+    s->arm |= ARM_RUN;
   else
-    ctl->bit.enable = 0;
+    s->arm &= ~ARM_RUN;
+}
+
+// ---------------------------------------------------------------------------
+// Function: int PruWaitReady(const shared_mem_t* s)
+//
+//  Wait until both PRUs have finished their init (driver + app Init hooks) and
+//  published PRU_READY in their own signal word. Enabling before that would
+//  start the loop on a core that is still setting up.
+//
+// Outputs:   0 once both are ready, -1 after 2 s
+// ---------------------------------------------------------------------------
+int PruWaitReady(const shared_mem_t* s) {
+  for (int waited_ms = 0; waited_ms < 2000; waited_ms++) {
+    if ((s->pru0 & PRU_READY) && (s->pru1 & PRU_READY))
+      return 0;
+    usleep(1000);
+  }
+  printf("PRUs not ready: pru0=0x%x pru1=0x%x\n", (unsigned)s->pru0, (unsigned)s->pru1);
+  return -1;
 }
 
 // ---------------------------------------------------------------------------

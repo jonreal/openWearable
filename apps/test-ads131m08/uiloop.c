@@ -27,7 +27,7 @@ int UiLoop(const pru_mem_t* pru_mem) {
   char log_file[256] = "datalog/";
 
   UiPrintMenu(pru_mem);
-  while (1) {
+  while (!UiShouldExit()) {   // Ctrl-C, a fault, or the -t limit ends the menu too
     input_char = ' ';
     input_string[0] = '\0';
 
@@ -78,6 +78,7 @@ int UiLoop(const pru_mem_t* pru_mem) {
       }
     }
   }
+  return 1;
 }
 
 // The R5F drives the McSPI7 registers directly but can't enable a J721E functional

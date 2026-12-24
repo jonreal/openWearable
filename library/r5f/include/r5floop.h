@@ -1,7 +1,7 @@
 #ifndef _R5FLOOP_H_
 #define _R5FLOOP_H_
 
-#include "mem_types.h"   // unified contract: state_t / shared_mem_t / pru_ctl_t / r5f_state_t / pru_mem_t
+#include "mem_types.h"   // unified contract: state_t / shared_mem_t / r5f_state_t / pru_mem_t
 
 // Per-core debug buffer (like the PRU's debug_buff).
 extern volatile uint32_t* r5f_debug_buff;
@@ -18,7 +18,7 @@ typedef struct {
 
 typedef struct {
   r5f_state_t* s;           // this pair's live output (shared_mem.r5f_state); PRU snapshots it
-  pru_ctl_t*   ctl;         // PRU flow-control word (a hook may read enable/done to gate)
+  const volatile uint32_t* cmd;   // A72 command word (arm): ARM_RUN + app command bits -- read
 } r5f_io_t;
 
 // Per-app hooks (one lockstep core). r5f0 = main_r5fss0 (active core = core0, 5c00000).
