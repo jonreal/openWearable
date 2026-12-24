@@ -2,7 +2,8 @@
 
 The reference app and **the starting point for any new app**: brings up one of each
 core in the `Init / Update / Cleanup` lifecycle — **PRU0, PRU1, R5F, A72** — with
-optional **C7x + MMA** neural-net inference. Copy it and fill in the per-core hooks.
+optional **C7x + MMA** neural-net inference and optional **C66x** signal filtering.
+Copy it and fill in the per-core hooks.
 
 ## What it does
 - **PRU0/PRU1, R5F, A72** — each core runs the lifecycle and just increments its own
@@ -10,6 +11,8 @@ optional **C7x + MMA** neural-net inference. Copy it and fill in the per-core ho
   pure skeleton; add device bring-up in the hooks.
 - **C7x** (optional) — runs a TIDL MLP (16 in → 8 out); the A72 bridges features in
   and predictions out.
+- **C66x** (optional) — band-pass filters four channels taken from the PRU state ring
+  and returns their envelopes; the A72 bridges samples in and envelopes out.
 
 ## Run
 ```sh
@@ -17,9 +20,12 @@ cd library && make
 cd apps/template && make
 apps/bin/template                                         # cores only, NN off
 apps/bin/template -n ow_tiny_net.bin -i ow_tiny_io.bin    # + C7x inference
+apps/bin/template -p 1                                    # + C66x filtering (core 1 or 2)
 ```
 - `-n <net.bin>` — C7x TIDL model  ·  `-i <io.bin>` — tensor/IO descriptor
 - **`-n` requires `-i`.** Without them, NN is disabled and the cores still run.
+- `-p <core>` — C66x filter service on DSP core 1 or 2. Needs the `c66/ow` firmware on
+  the DSP cores. `-n` and `-p` can be combined.
 - Ships `ow_tiny_net.bin` + `ow_tiny_io.bin`.  (`-v` debug rows, `-s` stats.)
 
 ## Use as a starting point
@@ -31,5 +37,6 @@ Copy `apps/template/` → `apps/<yourapp>/` and edit the hooks:
 | `r5floop.c` | R5F | real-time compute |
 | `cpuloop.c` | A72 | orchestration |
 | `nnloop.c` | C7x | model features / how the output is used |
+| `dsploop.c` | C66x | channels to filter, the filter, where the envelopes go |
 | `uiloop.c` | A72 | menu, logging, `PruLoadParams` |
 | `state.h` / `format.c` | — | shared-mem layout + log schema |

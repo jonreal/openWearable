@@ -29,10 +29,24 @@ typedef struct {
   volatile int32_t  status;     // last TIDLRT return code (0 = ok, <0 = host err)
 } nn_out_t;
 
+// --- C66x filter result (optional; run with -p <core>) --------------------------
+// Written by the A72 filter thread (library/a72/src/dsp.c through DspPublish() in
+// dsploop.c) after each block a C66x core returns. Seqlock like nn_out_t.
+#define DSP_N_CH 4              // channels sent to the C66x (up to 8)
+
+typedef struct {
+  volatile fix16_t  env[DSP_N_CH];  // per-channel envelope (Q16.16)
+  volatile uint32_t seq;            // seqlock counter (even = stable, odd = writing)
+  volatile uint32_t stamp;          // state.frame of the last sample in the block
+  volatile uint32_t drops;          // PRU samples the A72 thread missed (should stay 0)
+  volatile int32_t  status;         // 0 = ok, >0 = C66x error, <0 = no answer
+} dsp_out_t;
+
 // --- cpu_state struct
 typedef struct {
   volatile uint32_t cpuvar;
   nn_out_t nn;                  // NN result -- rides the existing cpu_state snapshot
+  dsp_out_t dsp;                // C66x filter result -- likewise
 } cpu_state_t;
 
 // --- r5f_state: the R5F pair's output, nested in the snapshot like cpu_state.
