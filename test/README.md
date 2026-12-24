@@ -4,7 +4,7 @@ One command checks the whole platform on the BeagleBone AI-64. Run it on the boa
 from the repository root:
 
 ```sh
-python3 test/selftest.py              # everything, about three minutes
+python3 test/selftest.py              # everything, about four minutes
 python3 test/selftest.py --no-build   # skip rebuilding the library and the apps
 python3 test/selftest.py chain c66    # only the named checks
 ```
@@ -22,6 +22,7 @@ be using the board while it runs. No actuators are driven.
 | `faults` | each fault injected by `apps/test-fault` stops the run with the right code and core |
 | `chain` | `apps/template` with `-n -i -p`: PRU samples become C66x envelopes become C7x outputs, none dropped |
 | `perapp` | `apps/test-dsp` gets its own C66x image when it starts |
+| `latency` | a sample's C66x result reaches the PRU within 4 ms, and the chain's output is never older than 20 ms (`test/latency.py`) |
 
 Requirements: the `c66/ow` firmware installed (`make -C c66/ow install`), the remoteproc module
 from `c66/ow/kernel`, and the C7x firmware and models from `tidl/ow`.
@@ -30,5 +31,8 @@ Not covered: the first app run after a power-up (needs a reboot), bus timeouts o
 and anything that needs a peripheral attached (`test-hx711`, `test-pams`, `test-ads1299`,
 `test-ads131m08` are built but not run).
 
+`test/latency.py` on its own prints the full picture: how long a PRU sample takes to come back
+as a C66x envelope and as a C7x output, measured in PRU ticks from a log of every tick.
+
 After changing the library, a shared header or the build files, run the whole thing. Apps are
-run headless with `-t <seconds>`, which ends a run through its normal clean-up.
+run unattended: `-t <seconds>` ends a run through its normal clean-up and `-o <file>` logs it.

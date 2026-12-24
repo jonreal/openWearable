@@ -50,7 +50,8 @@ int main(int argc, char **argv) {
   char iofile[256] = {0};
   int dspCore = 0;
   int runSeconds = 0;
-  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:t:")) != -1) {
+  char logfile[256] = {0};
+  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:t:o:")) != -1) {
     switch (c) {
       case 'v':
         uiflags.debug = 1;
@@ -93,6 +94,10 @@ int main(int argc, char **argv) {
       case 't':
         runSeconds = atoi(optarg);
         printf("\nRun time limit: %d s.\n\n", runSeconds);
+        break;
+      case 'o':
+        snprintf(logfile, sizeof(logfile), "%s", optarg);
+        printf("\nLogging the whole run to %s.\n\n", logfile);
         break;
       case 'p':
         dspCore = atoi(optarg);
@@ -179,6 +184,12 @@ int main(int argc, char **argv) {
     return -1;
   }
   pru_mem.s->fault.raised = 0;   // clear a stale record before the run
+
+  // -o <file>: log the whole run without the menu (unattended runs, tests).
+  if (logfile[0] != '\0') {
+    UiNewLogFile(logfile);
+    UiStartLog();
+  }
 
   PruEnable(1, pru_mem.s);
   UiStartRunClock();

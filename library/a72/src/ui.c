@@ -253,6 +253,11 @@ void UiPollSignal(const pru_mem_t* pru_mem, uint32_t mask, int value) {
 // limit ends the app through its normal clean-up instead of leaving it waiting
 // for a key.
 int UiShouldExit(void) {
+  // Every waiting loop on the main thread (the menu, a live watch, the -v screen)
+  // calls this once per pass, so this is also where such a loop gives up the CPU:
+  // without the nap it would keep one A72 core busy for the whole run. The
+  // real-time work is on the PRUs and in the timer callback, not here.
+  usleep(1000);
   if (sigexit)
     return 1;
   if (uidata.pru_mem && uidata.pru_mem->s->fault.raised)

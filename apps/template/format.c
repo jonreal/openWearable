@@ -47,6 +47,7 @@ const ow_field_t ow_schema[] = {
   { "env2",     OW_FIX16, offsetof(state_t, cpu_state.dsp.env[1]) },
   { "env3",     OW_FIX16, offsetof(state_t, cpu_state.dsp.env[2]) },
   { "env4",     OW_FIX16, offsetof(state_t, cpu_state.dsp.env[3]) },
+  { "dsp_stamp",  OW_U32, offsetof(state_t, cpu_state.dsp.stamp)  },
   { "dsp_drops",  OW_U32, offsetof(state_t, cpu_state.dsp.drops)  },
   { "dsp_status", OW_I32, offsetof(state_t, cpu_state.dsp.status) },
   { "r5fvar",   OW_U32,   offsetof(state_t, r5f_state.r5fvar) },

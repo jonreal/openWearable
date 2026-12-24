@@ -55,10 +55,11 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 #define MB_INPUT      0x1000             // float in[ch][sample]
 #define MB_ENV        0xF000             // float envelope[ch]
 
-// Block pace: 10 ms, i.e. about 10 samples per block at a 1 kHz PRU loop. The
-// state ring holds STATE_BUFF_LEN samples, so the worker may run late by most of
-// a ring before samples are lost (counted in `drops`).
-#define DSP_PERIOD_US   10000
+// The worker looks at the PRU ring every DSP_POLL_US and sends a block as soon as
+// DspBlock() samples are waiting, so every block has the same length. The state
+// ring holds STATE_BUFF_LEN samples, so the worker may run late by most of a ring
+// before samples are lost (counted in `drops`).
+#define DSP_POLL_US     200
 #define DSP_TIMEOUT_US  100000           // a block takes well under 1 ms on the C66x
 
 static int               g_fd  = -1;
@@ -76,6 +77,7 @@ static inline float    rdf(uint32_t off) { uint32_t u = rd32(off); float v; memc
 
 // --- weak default hooks: an app that does not use the service ---------------------
 __attribute__((weak)) uint32_t DspChannels(void) { return 0; }
+__attribute__((weak)) uint32_t DspBlock(void) { return 10; }
 __attribute__((weak)) void     DspConfig(dsp_config_t* cfg) { cfg->n_sections = 0; cfg->env_alpha = 1.0f; }
 __attribute__((weak)) float    DspSample(const state_t* s, uint32_t ch) { (void)s; (void)ch; return 0.0f; }
 __attribute__((weak)) void     DspPublish(pru_mem_t* mem, const dsp_result_t* r) { (void)mem; (void)r; }
@@ -178,22 +180,37 @@ static void* dsp_thread(void* arg) {
   memset(&res, 0, sizeof(res));
   res.n_ch = g_nch;
 
-  // cbuff_index is the newest slot the PRU has completed.
-  uint32_t next = (s->cbuff_index + 1u) % STATE_BUFF_LEN;   // first slot not yet sent
+  // Start with the first sample of this run: wait until the PRU loop moves the ring
+  // index (the ring still holds the previous run until then), then begin at the
+  // newest completed slot. cbuff_index is the newest slot the PRU has completed.
+  const uint32_t idle_index = s->cbuff_index;
+  while (g_run && !sigexit && s->cbuff_index == idle_index)
+    usleep(DSP_POLL_US);
+  uint32_t next = s->cbuff_index;                        // first slot not yet sent
   uint32_t expect = 0;                                   // frame number that slot should carry
   int have_expect = 0;
   int said = 0;
+  uint32_t block = DspBlock();                           // samples per block
+  if (block < 1u) block = 1u;
+  if (block > MB_MAX_SAMP) block = MB_MAX_SAMP;
 
   while (g_run && !sigexit) {
     const uint32_t head = (s->cbuff_index + 1u) % STATE_BUFF_LEN;   // the slot the PRU fills next
-    uint32_t n = (head + STATE_BUFF_LEN - next) % STATE_BUFF_LEN;
-    if (n > MB_MAX_SAMP) n = MB_MAX_SAMP;
+    uint32_t n = (head + STATE_BUFF_LEN - next) % STATE_BUFF_LEN;   // samples waiting
 
-    if (n > 0) {
+    if (n < block) {
+      usleep(DSP_POLL_US);
+      continue;
+    }
+    // Normally one block. If the worker has fallen behind, send several blocks'
+    // worth at once (still a whole number of blocks) to catch up.
+    n -= n % block;
+    if (n > MB_MAX_SAMP) n = MB_MAX_SAMP - MB_MAX_SAMP % block;
+    {
       for (uint32_t i = 0; i < n; i++) {
         const state_t* st = &s->state[(next + i) % STATE_BUFF_LEN];
         if (i == 0) {                                    // a gap in frame numbers = samples lost
-          if (have_expect && st->frame != expect) res.drops += st->frame - expect;
+          if (have_expect && (int32_t)(st->frame - expect) > 0) res.drops += st->frame - expect;
           have_expect = 1;
         }
         for (uint32_t c = 0; c < g_nch; c++)
@@ -216,7 +233,6 @@ static void* dsp_thread(void* arg) {
         printf("DSP: first block: %u samples, status %d, %u C66x cycles.\n", (unsigned)n, (int)res.status, (unsigned)res.cycles);
       }
     }
-    usleep(DSP_PERIOD_US);
   }
   return NULL;
 }

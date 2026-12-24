@@ -26,8 +26,9 @@
 // otherwise the default image (c66/ow). It then opens the core's mailbox
 // (c66/ow/src/ow_c66.h protocol), sends the app's config and spawns a worker thread. The thread follows
 // the PRU state ring: every sample the PRU completes is passed to the C66x
-// exactly once and in order, in blocks, so the filters on the C66x see one
-// continuous stream. After each block the per-channel envelopes come back and
+// exactly once and in order, in blocks of DspBlock() samples, so the filters on the
+// C66x see one continuous stream. A result is at most about one block plus two PRU
+// ticks old (test/latency.py measures it); smaller blocks cost more A72 time. After each block the per-channel envelopes come back and
 // are handed to DspPublish().
 //
 // Enable at run time with -p <core> (1 or 2). An app that does not define the
@@ -65,6 +66,7 @@ typedef struct {
 
 // --- app hooks (weak defaults in dsp.c) ---------------------------------------
 uint32_t DspChannels(void);                                   // channels to filter; 0 = service unused
+uint32_t DspBlock(void);                                      // PRU samples per block (default 10); sets the delay
 void     DspConfig(dsp_config_t* cfg);                        // fill in the filter
 float    DspSample(const state_t* s, uint32_t ch);            // channel `ch` of one completed PRU sample
 void     DspPublish(pru_mem_t* mem, const dsp_result_t* r);   // store the result where the app wants it

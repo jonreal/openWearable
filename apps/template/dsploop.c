@@ -37,6 +37,15 @@ uint32_t DspChannels(void) {
   return DSP_N_CH;
 }
 
+// PRU samples per block. The envelopes are refreshed once per block, so this sets how
+// old a result can be: about DSP_BLOCK + 2 ticks (measure with test/latency.py).
+#ifndef DSP_BLOCK
+#define DSP_BLOCK 10
+#endif
+uint32_t DspBlock(void) {
+  return DSP_BLOCK;
+}
+
 // The filter, applied to every channel: a cascade of biquads, then an envelope.
 // Here: Butterworth band-pass 20-450 Hz (two biquads) for fs = 1 kHz, from
 //   scipy.signal.butter(2, [20, 450], "bandpass", fs=1000, output="sos")

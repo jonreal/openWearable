@@ -155,7 +155,7 @@ def check_chain():
         return
     # template log schema (apps/template/format.c): frame pru0var pru1var cpuvar nn_y0..7
     # nn_seq nn_stamp nn_status env1..4 dsp_drops dsp_status r5fvar
-    nn_y, nn_status, env, drops, dsp_status = row[4:12], row[14], row[15:19], row[19], row[20]
+    nn_y, nn_status, env, drops, dsp_status = row[4:12], row[14], row[15:19], row[20], row[21]
     lo, hi = (0.02, 0.60, 0.60, 0.07), (0.08, 0.78, 0.78, 0.15)      # 5, 50, 200, 480 Hz channels
     env_ok = all(l <= e <= h for e, l, h in zip(env, lo, hi))
     nn_ok = nn_status == 0 and 0.36 <= nn_y[1] <= 0.50 and 0.32 <= nn_y[7] <= 0.44 and nn_y[2] == 0
@@ -179,8 +179,22 @@ def check_perapp():
            % ("runs test-dsp's image" if named else "did NOT report test-dsp's image", env[3], drops))
 
 
+def check_latency():
+    # Template block length is 10 samples: a C66x result should be visible to the PRU within a
+    # few ticks of its newest sample, and the chain's output never older than block + a few ticks.
+    rc, out, err = sh("python3 test/latency.py --seconds 15", timeout=180)
+    worst = {}
+    for path, kind in (("C66x", "on arrival"), ("chain", "any tick")):
+        m = re.search(r"%s\s+%s.*max\s+([0-9.]+) ms" % (path, kind), out)
+        worst[path] = float(m.group(1)) if m else float("inf")
+    ok = rc == 0 and "WARNING" not in out and worst["C66x"] <= 4.0 and worst["chain"] <= 20.0
+    report("latency", ok, "sample to C66x result at most %.0f ms (limit 4), age of the chain's output at most %.0f ms (limit 20)"
+           % (worst["C66x"], worst["chain"]) if rc == 0 else "latency.py failed: " + (out + err).strip()[-160:])
+
+
 CHECKS = [("build", check_build), ("c66", check_c66), ("c7x", check_c7x), ("rate", check_rate),
-          ("faults", check_faults), ("chain", check_chain), ("perapp", check_perapp)]
+          ("faults", check_faults), ("chain", check_chain), ("perapp", check_perapp),
+          ("latency", check_latency)]
 
 
 def main():
