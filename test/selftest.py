@@ -179,6 +179,30 @@ def check_perapp():
            % ("runs test-dsp's image" if named else "did NOT report test-dsp's image", env[3], drops))
 
 
+def check_config():
+    # A config file sets parameters by name; a wrong name or value must stop the app.
+    tmp = "/tmp/ow-selftest-config.json"
+    def run(text, seconds=6):
+        open(tmp, "w").write(text)
+        return sh([os.path.join(BIN, "test-fault"), "-v", "-t", str(seconds), "-c", tmp])
+    rc, out, err = run('{"loop_rate_hz": 500}')
+    row = last_row(out)
+    hz = row[0] / 6 if (rc == 0 and row) else 0.0
+    half = 480.0 <= hz <= 503.0
+    rc1, out1, err1 = run('{"loop_rate": 500}')
+    rc2, out2, err2 = run('{"loop_rate_hz": 5}')
+    rc3, out3, err3 = run('{"loop_rate_hz": 500,}')
+    refused = (rc1 != 0 and "not a parameter" in err1 and rc2 != 0 and "outside its range" in err2
+               and rc3 != 0 and "not a JSON object" in err3)
+    rc4, out4, err4 = sh([os.path.join(BIN, "template"), "-t", "3", "-c", "default"])
+    named = rc4 == 0 and "apps/template/config/default.json" in out4
+    os.remove(tmp)
+    ok = half and refused and named and cores_stopped()
+    report("config", ok, "loop_rate_hz 500 gives %.0f Hz; unknown name, out-of-range value and bad JSON %s; "
+           "-c default %s" % (hz, "all refused" if refused else "NOT all refused (%d %d %d)" % (rc1, rc2, rc3),
+                              "found in the app's config directory" if named else "NOT found"))
+
+
 def check_latency():
     # Template block length is 10 samples: a C66x result should be visible to the PRU within a
     # few ticks of its newest sample, and the chain's output never older than block + a few ticks.
@@ -193,7 +217,7 @@ def check_latency():
 
 
 CHECKS = [("build", check_build), ("c66", check_c66), ("c7x", check_c7x), ("rate", check_rate),
-          ("faults", check_faults), ("chain", check_chain), ("perapp", check_perapp),
+          ("faults", check_faults), ("config", check_config), ("chain", check_chain), ("perapp", check_perapp),
           ("latency", check_latency)]
 
 

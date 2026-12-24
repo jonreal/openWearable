@@ -14,6 +14,7 @@
 =============================================================================*/
 
 #include "format.h"
+#include "config.h"
 #include <stddef.h>
 #include <stdio.h>
 
@@ -55,11 +56,15 @@ const ow_field_t ow_schema[] = {
 const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 
 // ---------------------------------------------------------------------------
-//  Parameters header (app-specific: param_mem_t differs per app).
+//  Parameters -- the app's settings, by name (library/a72/include/config.h).
+//
+//  One row per parameter: { name, type, offsetof(param_mem_t, field), count,
+//  default, min, max }. A config file (-c <name> -> config/<name>.json) may set
+//  any of them; the values in use are printed at start-up and written into every
+//  log header. Names say what the number is and its unit.
 // ---------------------------------------------------------------------------
-void FormatSprintParams(const param_mem_t* param, char* buff) {
-  sprintf(buff, "\n#Parameters:\n"
-          "#\tFs = %i (Hz)\n"
-          "#\tR5F decimate = %i (hooks every Nth PRU frame)\n#",
-          param->fs_hz, param->r5f_decimate);
-}
+const cfg_param_t ow_config[] = {
+  { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
+  { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 10, 1, 10000 },
+};
+const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <signal.h>
@@ -83,13 +84,13 @@ int UiLoop(const pru_mem_t* pru_mem) {
   return 1;
 }
 
+// Parameters for this run: the defaults from the ow_config[] table in format.c,
+// then the config file if one was given (-c). Values derived from them are set here.
 int PruLoadParams(const char* file, param_mem_t* param) {
+  if (ConfigLoad(file, param) != 0)
+    return -1;
 
-  // Defaults
-  param->fs_hz = 1000;
-  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);
-  param->r5f_decimate = 10;   // R5F hook rate = PRU fs / decimate (retune here, no fw rebuild)
-
+  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);   // loop period in PRU timer counts
   return 0;
 }
 

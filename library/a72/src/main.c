@@ -13,6 +13,7 @@
  limitations under the License.
 =============================================================================*/
 
+#include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -39,7 +40,7 @@ int main(int argc, char **argv) {
   pru_mem_t pru_mem;
   int c;
   ui_flags_t uiflags = UiInitFlags();
-  char configfile[256] = "/root/openWearable/apps/config/";
+  char configfile[512] = {0};
   char lutfile[256] = "/root/openWearable/apps/config/";
   int configFlag = 0;
   int lutFlag = 0;
@@ -65,8 +66,8 @@ int main(int argc, char **argv) {
         uiflags.udppublish = 1;
         break;
       case 'c':
-        strcat(configfile,optarg);
-        printf("\nLoading config file: %s.\n\n", configfile);
+        ConfigPath(APP_DIR, optarg, configfile, sizeof(configfile));
+        printf("\nConfig file: %s.\n\n", configfile);
         configFlag = 1;
         break;
       case 'l':
@@ -122,7 +123,7 @@ int main(int argc, char **argv) {
 
   if (configFlag) {
     if (PruLoadParams(configfile, pru_mem.p) != 0) {
-      printf("\nParameter file not found!\n");
+      printf("\nThe config file was not applied; not starting.\n");
       return -1;
     }
   }

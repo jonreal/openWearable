@@ -1,0 +1,4 @@
+{
+  "loop_rate_hz": 1000,
+  "r5f_every_n_ticks": 10
+}

@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "format.h"
+#include "config.h"
 #include <stddef.h>
 #include <stdio.h>
 
@@ -28,11 +29,26 @@ const ow_field_t ow_schema[] = {
 };
 const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 
-void FormatSprintParams(const param_mem_t* param, char* buff) {
-  sprintf(buff, "\n#Parameters:\n"
-          "#\tFs = %i (Hz)\n"
-          "#\tR5F decimate = %i (R5F runs every Nth PRU frame)\n"
-          "#\tADC rate code = %i, gain code = %i, mux code = %i, srb1 = %i (see ads1299.h)\n#",
-          param->fs_hz, param->r5f_decimate,
-          param->adc_rate, param->adc_gain, param->adc_mux, param->adc_srb1);
-}
+// ---------------------------------------------------------------------------
+//  Parameters -- the app's settings, by name (library/a72/include/config.h).
+//
+//  One row per parameter: { name, type, offsetof(param_mem_t, field), count,
+//  default, min, max }. A config file (-c <name> -> config/<name>.json) may set
+//  any of them; the values in use are printed at start-up and written into every
+//  log header. Names say what the number is and its unit.
+// ---------------------------------------------------------------------------
+//
+//  The adc_* values are the codes in library/common/include/ads1299.h, applied to
+//  all eight channels. Defaults: rate code 5 = 500 SPS, gain code 6 = gain 24,
+//  input mux code 5 = the internal test signal (a square wave of about 1.9 mV at
+//  about 1 Hz), so the board can be checked with no electrodes. For electrodes use
+//  input mux code 0; for a noise check with the inputs shorted, 1.
+const cfg_param_t ow_config[] = {
+  { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
+  { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 1, 1, 10000 },
+  { "adc_rate_code",             CFG_U32,   offsetof(param_mem_t, adc_rate),     1, 5, 0, 6 },
+  { "adc_gain_code",             CFG_U32,   offsetof(param_mem_t, adc_gain),     1, 6, 0, 6 },
+  { "adc_input_mux_code",        CFG_U32,   offsetof(param_mem_t, adc_mux),      1, 5, 0, 5 },
+  { "adc_single_ended_srb1",     CFG_U32,   offsetof(param_mem_t, adc_srb1),     1, 0, 0, 1 },
+};
+const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

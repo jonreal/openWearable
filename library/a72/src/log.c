@@ -13,6 +13,7 @@
  limitations under the License.
 =============================================================================*/
 
+#include "config.h"
 #include "log.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -197,6 +198,10 @@ int LogNewFile(log_t* log, char* file) {
   tmp[0] = '\0';
   PruSprintMalloc(log->pru_mem, tmp);          // informational #comment lines
   len += sprintf(hdr + len, "%s", tmp);
+
+  len += sprintf(hdr + len, "#config: ");       // the parameters in use, as JSON
+  len += ConfigSprintJson(log->pru_mem->p, hdr + len, 1024);
+  len += sprintf(hdr + len, "\n");
 
   tmp[0] = '\0';
   FormatLogSchema(tmp);                         // #fields / #record_bytes

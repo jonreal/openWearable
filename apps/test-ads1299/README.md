@@ -33,11 +33,11 @@ rates scale with the clock: "500 SPS" is 500.3 SPS.
 
 ## Settings
 
-Defaults are in `PruLoadParams` (`uiloop.c`): 500 SPS, gain 24, and the
+Defaults are in the `ow_config[]` table (`format.c`): 500 SPS, gain 24, and the
 **internal test signal** on every channel — a square wave of about 1.9 mV at
-about 1 Hz, so the board can be checked with no electrodes attached. Change
-`adc_mux` to 0 for electrodes or 1 for a shorted-input noise check. Codes are in
-`library/common/include/ads1299.h`.
+about 1 Hz, so the board can be checked with no electrodes attached. To change them, put
+a file in `config/` and pass `-c <name>`: for electrodes, `{ "adc_input_mux_code": 0 }`;
+for a shorted-input noise check, 1. Codes are in `library/common/include/ads1299.h`.
 
 ## Build & run
 

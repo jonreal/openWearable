@@ -61,6 +61,7 @@ CSRC_DIR = $(OW_DIR)/library/a72/src
 PRU_CSRC_DIR = $(OW_DIR)/library/pru/src
 R5F_CSRC_DIR = $(OW_DIR)/library/r5f/src
 COMMON_CSRC_DIR = $(OW_DIR)/library/common/src
+CJSON_DIR = $(OW_DIR)/third_party/cjson
 
 # Main targets (PRU pair + one lockstep R5F core)
 TARGET = main
@@ -83,6 +84,7 @@ CINC_DIR = $(OW_DIR)/library/common/include \
 	-I$(OW_DIR)/library/a72/include \
 	-I$(PSSP_DIR)/include/$(PSSP_ARCH) \
 	-I$(PSSP_DIR)/include \
+	-I$(CJSON_DIR) \
 	-I./
 
 PRU_CINC_DIR = -I$(OW_DIR)/library/common/include \
@@ -102,7 +104,7 @@ PRU_CLIB = -l$(CGT_DIR)/lib/libc.a
 
 # CPU source files (excluding main.c)
 CPU_SRC = $(filter-out $(CSRC_DIR)/$(TARGET).c, $(wildcard $(CSRC_DIR)/*.c))
-CPU_OBJ = $(patsubst $(CSRC_DIR)/%,$(BUILD_DIR)/%,$(CPU_SRC:.c=.o))
+CPU_OBJ = $(patsubst $(CSRC_DIR)/%,$(BUILD_DIR)/%,$(CPU_SRC:.c=.o)) $(BUILD_DIR)/cJSON.o
 
 # App specific CPU source files
 APP_CPU_SRC ?= format.c uiloop.c cpuloop.c nnloop.c
@@ -209,7 +211,7 @@ $(TARGET_DIR)/$(APP_NAME): $(CPU_OBJ) $(APP_CPU_OBJ) $(MAIN_OBJ)
 $(BUILD_DIR)/$(TARGET).o: $(CSRC_DIR)/$(TARGET).c
 	@echo "$(C1) \n Building main... $(RESET)"
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I$(CINC_DIR) -c -o $@ $< $(CLIB) -DFWSUFFIX=\"$(APP_NAME)\"
+	$(CC) $(CFLAGS) -I$(CINC_DIR) -c -o $@ $< $(CLIB) -DFWSUFFIX=\"$(APP_NAME)\" -DAPP_DIR=\"$(CURDIR)\"
 
 # Build PRU0 firmware
 $(BUILD_DIR)/$(PRU0_TARGET).elf: $(BUILD_DIR)/$(PRU0_TARGET).po $(APP_PRU_OBJ) $(LIBOWPRU) $(PRU0_CMD)
@@ -232,6 +234,11 @@ $(BUILD_DIR)/%.o: $(CSRC_DIR)/%.c
 	@echo "$(C1) \n Building core dependencies... $(RESET)"
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -Wl,-rpath,$(BUILD_DIR) -L$(BUILD_DIR) $(CFLAGS) -I$(CINC_DIR) -c -o $@ $< $(CLIB)
+
+# Build the JSON reader (third_party/cjson) used for config files
+$(BUILD_DIR)/cJSON.o: $(CJSON_DIR)/cJSON.c
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -I$(CJSON_DIR) -c -o $@ $<
 
 # Build app CPU objects
 $(BUILD_DIR)/%.o: %.c

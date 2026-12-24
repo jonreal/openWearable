@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <signal.h>
@@ -170,15 +171,15 @@ static void pwm_clkin_start(void) {
   epwm_program_clkin();   // guarantee the waveform (fixes the cold-boot TBPRD=0)
 }
 
+// Parameters for this run: the defaults from the ow_config[] table in format.c,
+// then the config file if one was given (-c). Values derived from them are set here.
 int PruLoadParams(const char* file, param_mem_t* param) {
-
   pin_clock_on("2170000.spi");   // McSPI7 SPI clock on for the R5F
   pwm_clkin_start();             // ADS131M08 CLKIN on EHRPWM2_A (P9.14)
 
-  // Defaults
-  param->fs_hz = 1000;
-  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);
-  param->r5f_decimate = 10;   // ADC read at fs/decimate = 100 Hz
+  if (ConfigLoad(file, param) != 0)
+    return -1;
 
+  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);   // loop period in PRU timer counts
   return 0;
 }

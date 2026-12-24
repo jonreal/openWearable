@@ -39,7 +39,7 @@ def read_log(path):
     header, data = raw[:cut].decode("ascii", "replace"), raw[cut + 6:]
     fields = [f.split(":") for f in re.search(r"#fields:\s*(\S+)", header).group(1).split(",")]
     size = int(re.search(r"#record_bytes:\s*(\d+)", header).group(1))
-    fs = re.search(r"Fs = (\d+)", header)
+    fs = re.search(r"#fs_hz:\s*(\d+)", header)
     rec = struct.Struct("<" + "".join(FMT[t] for _, t in fields))
     if rec.size != size:
         sys.exit("log header says %d bytes per record, fields add up to %d" % (size, rec.size))

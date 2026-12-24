@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <signal.h>
@@ -204,24 +205,15 @@ static void pwm_clkin_start(void) {
   epwm_program_clkin();   // guarantee the waveform (fixes the cold-boot TBPRD=0)
 }
 
+// Parameters for this run: the defaults from the ow_config[] table in format.c,
+// then the config file if one was given (-c). Values derived from them are set here.
 int PruLoadParams(const char* file, param_mem_t* param) {
-
   pin_clock_on("2170000.spi");   // McSPI7 SPI clock on for the R5F
   pwm_clkin_start();             // ADS1299 CLK on EHRPWM2_A (P9.14)
 
-  // Defaults
-  param->fs_hz = 1000;
-  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);
-  param->r5f_decimate = 1;    // R5F loop at fs: faster than the ADC, so no sample is missed
+  if (ConfigLoad(file, param) != 0)
+    return -1;
 
-  // ADC settings, all eight channels (codes in library/common/include/ads1299.h).
-  // The default is the internal test signal: a square wave of about 1.9 mV at
-  // about 1 Hz on every channel, so the board can be checked with no electrodes.
-  // For electrodes use adc_mux = 0; for a noise check with inputs shorted, 1.
-  param->adc_rate = 5;        // 500 SPS
-  param->adc_gain = 6;        // gain 24
-  param->adc_mux  = 5;        // test signal
-  param->adc_srb1 = 0;        // differential inputs
-
+  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);   // loop period in PRU timer counts
   return 0;
 }

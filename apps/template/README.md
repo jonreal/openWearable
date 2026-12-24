@@ -30,6 +30,11 @@ apps/bin/template -p 1                                    # + C66x filtering (co
   the C66x and the last four envelope vectors (4 x 4 = 16 values) are the C7x model's input.
 - `-p <core>` — C66x filtering on DSP core 1 or 2. Needs the `c66/ow` firmware on the DSP
   cores and the remoteproc module from `c66/ow/kernel`. `-n` and `-p` can be combined.
+- `-c <name>` — settings from `config/<name>.json`, e.g. `-c default`. The file is one JSON
+  object naming any of the app's parameters (the `ow_config[]` table in `format.c`); what it
+  leaves out keeps its default. A wrong name or an out-of-range value stops the app.
+- `-t <seconds>` — end the run after that time  ·  `-o <file>` — log the whole run to a file.
+  Together they give an unattended run (no menu input needed).
 - Ships `ow_tiny_net.bin` + `ow_tiny_io.bin`.  (`-v` debug rows, `-s` stats.)
 
 ## Use as a starting point

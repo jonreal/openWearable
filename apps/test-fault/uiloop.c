@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "config.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <signal.h>
@@ -87,16 +88,18 @@ int UiLoop(const pru_mem_t* pru_mem) {
 // The fault to inject comes from the environment, so one binary serves every
 // case:  OW_FAULT=<mode> [OW_FAULT_FRAME=<n>] apps/bin/test-fault -t 5
 // Modes are the FAULT_* values in state.h; unset or 0 runs normally.
+// Parameters for this run: the defaults from the ow_config[] table in format.c,
+// then the config file if one was given (-c). Values derived from them are set here.
 int PruLoadParams(const char* file, param_mem_t* param) {
+  if (ConfigLoad(file, param) != 0)
+    return -1;
+
+  // The self-test injects a fault without a file: OW_FAULT / OW_FAULT_FRAME override.
   const char* mode  = getenv("OW_FAULT");
   const char* frame = getenv("OW_FAULT_FRAME");
+  if (mode)  param->fault_mode  = (uint32_t) atoi(mode);
+  if (frame) param->fault_frame = (uint32_t) atoi(frame);
 
-  // Defaults
-  param->fs_hz = 1000;
-  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);
-  param->r5f_decimate = 10;
-  param->fault_mode  = mode  ? (uint32_t) atoi(mode)  : FAULT_NONE;
-  param->fault_frame = frame ? (uint32_t) atoi(frame) : 2000;   // 2 s into the run
-
+  param->fs_ticks = HZ_TO_TICKS(param->fs_hz);   // loop period in PRU timer counts
   return 0;
 }

@@ -43,12 +43,12 @@ extern const ow_field_t ow_schema[];
 extern const size_t      ow_schema_count;
 
 // ---------------------------------------------------------------------------
-//  Formatting API (implemented generically in format_core.c from ow_schema[],
-//  except FormatSprintParams which stays app-specific).
+//  Formatting API (implemented generically in format_core.c from the app's
+//  ow_schema[] and ow_config[] tables).
 // ---------------------------------------------------------------------------
 
 // ASCII formatting (used by the -v debug screen path and as fallback).
-void FormatSprintParams(const param_mem_t* param, char* buff);  // app-specific
+void FormatSprintParams(const param_mem_t* param, char* buff);
 void FormatSprintState(const state_t* st, char* buff);
 void FormatSprintStateHeader(char* buff);
 void FormatSprintPublishState(const state_t* st, char* buff);

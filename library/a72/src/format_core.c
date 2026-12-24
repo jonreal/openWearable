@@ -22,6 +22,7 @@
 
 #include "format.h"
 #include "fix16.h"
+#include "config.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -121,4 +122,9 @@ void FormatSprintState(const state_t* st, char* buff) {
 
 void FormatSprintPublishState(const state_t* st, char* buff) {
   FormatSprintState(st, buff);
+}
+
+// The parameters in use, as "#Parameters:" comment lines (from ow_config[]).
+void FormatSprintParams(const param_mem_t* param, char* buff) {
+  ConfigSprint(param, buff);
 }
