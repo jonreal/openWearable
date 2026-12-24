@@ -56,7 +56,7 @@ tidl/  c66/   Firmware for the C7x and the C66x cores, built on an x86-64 host
 test/         Board self-test
 device-tree/  Per-board device trees
 docs/         Setup guide + design docs
-gui/  utils/  hardware/  scripts/   Visualization, tools, PCBs, helpers
+gui/  utils/  hardware/   Visualization, tools, PCBs
 ```
 
 To start a new app, copy `apps/template`, then fill in its per-core hook files.
