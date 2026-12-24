@@ -4,7 +4,8 @@ Browsers can't speak UDP, so the hub is the translator: it takes control message
 off the WebSocket and sends them to the board's command channel as ASCII lines
 "<name> <value>\\n" on udp:1501 (see library/a72/src/cmd.c). The board enforces the
 single arm gate; this class just forwards. Idempotent level-sets -- the board
-echoes state back in telemetry, which the UI uses to confirm.
+echoes state back in telemetry, which the UI uses to confirm. A send that fails is
+never silent: the reason is kept in last_error and the hub shows it to the operator.
 """
 
 import socket
@@ -17,16 +18,20 @@ class Commander:
         self.host = host
         self.port = port
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.last_error = None       # why the last send failed, for the operator
 
     def send(self, name, value):
         """Send one command line. Returns False (never raises) if there's no board
         host yet or the host doesn't resolve, so a bad target can't break control."""
         if not self.host:
+            self.last_error = "no board address yet (no telemetry received)"
             return False
         try:
             self.sock.sendto(f"{name} {float(value)}\n".encode("ascii"), (self.host, self.port))
+            self.last_error = None
             return True
-        except OSError:                      # incl. gaierror (unresolvable host)
+        except OSError as e:                 # incl. gaierror (unresolvable host)
+            self.last_error = f"cannot send to {self.host}:{self.port}: {e}"
             return False
 
     def arm(self, on):

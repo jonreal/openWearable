@@ -77,6 +77,18 @@ function setup(msg) {
   redraw();
 }
 
+// A command the hub could not deliver: say so where the operator is looking.
+let errorTimer = null;
+function showError(text) {
+  statusEl.textContent = text;
+  statusEl.className = "disconnected";
+  clearTimeout(errorTimer);
+  errorTimer = setTimeout(() => {
+    statusEl.textContent = "connected";
+    statusEl.className = "connected";
+  }, 6000);
+}
+
 // -- control panel (commands out; gated by a single ARM switch) --------------
 function sendCmd(obj) {
   if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(obj));
@@ -197,6 +209,7 @@ function connect() {
     const msg = JSON.parse(ev.data);
     if (msg.type === "init") setup(msg);
     else if (msg.type === "data") appendData(msg.cols);
+    else if (msg.type === "error") showError(msg.text);
   };
   sock.onclose = () => { setStatus(false); setTimeout(connect, 1000); };
   sock.onerror = () => sock.close();

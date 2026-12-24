@@ -119,13 +119,17 @@ async def ws_handler(request):
                 continue
             hub.resolve_board()                    # ensure the commander knows the board
             kind = m.get("type")
+            sent = True
             try:                                   # a bad send must never break control
                 if kind == "cmd":
-                    hub.commander.send(m["name"], m["value"])
+                    sent = hub.commander.send(m["name"], m["value"])
                 elif kind == "arm":
-                    hub.commander.arm(bool(m.get("on")))
-            except Exception:
-                pass
+                    sent = hub.commander.arm(bool(m.get("on")))
+            except Exception as e:
+                sent, hub.commander.last_error = False, f"bad control message: {e}"
+            if not sent:                           # tell the operator: the board never saw it
+                print(f"web hub: command NOT sent: {hub.commander.last_error}", flush=True)
+                await ws.send_json({"type": "error", "text": "not sent: " + str(hub.commander.last_error)})
     finally:
         send_task.cancel()
         hub.commander.arm(0)                       # auto-disarm when the console disconnects
