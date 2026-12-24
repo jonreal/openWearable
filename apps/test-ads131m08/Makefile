@@ -151,7 +151,7 @@ check_libs:
 clean:
 	@echo "$(C1) \n Cleaning $(APP_NAME)... $(RESET)"
 	@echo "$(C2) $(RM) -r ./build $(RESET)"; $(RM) -r ./build
-	@echo "$(C2) $(RM) -r $(TARGET_DIR) $(RESET)"; $(RM) -r $(TARGET_DIR)
+	@echo "$(C2) $(RM) $(TARGET_DIR)/$(APP_NAME) $(RESET)"; $(RM) $(TARGET_DIR)/$(APP_NAME)
 	@echo "$(C2) $(RM) firmware $(RESET)"; $(RM) /lib/firmware/$(PRU0_FW) /lib/firmware/$(PRU1_FW) /lib/firmware/$(R5F0_FW)
 
 # Install firmware
