@@ -13,8 +13,8 @@ MEMORY
 {
     L2RAM          ( RWIX ) : ORIGIN = 0x00800000 , LENGTH = 0x00038000   /* on-chip L2, unused so far   */
     RESOURCE_TABLE ( RWIX ) : ORIGIN = 0xA9100000 , LENGTH = 0x00001000   /* read by Linux remoteproc    */
-    DDR            ( RWIX ) : ORIGIN = 0xA9200000 , LENGTH = 0x00DFF000   /* code and data               */
-    MAILBOX        ( RW   ) : ORIGIN = 0xA9FFF000 , LENGTH = 0x00001000   /* ow_c66_mailbox_t (ow_c66.h) */
+    DDR            ( RWIX ) : ORIGIN = 0xA9200000 , LENGTH = 0x00DF0000   /* code and data               */
+    MAILBOX        ( RW   ) : ORIGIN = 0xA9FF0000 , LENGTH = 0x00010000   /* the mailbox (src/ow_c66.h)  */
 }
 
 SECTIONS

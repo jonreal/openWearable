@@ -8,7 +8,7 @@ The mailbox layout is in src/ow_c66.h.
 """
 import mmap, os, struct, sys, time
 
-MAILBOX = {1: 0xA8FFF000, 2: 0xA9FFF000}      # core -> physical address (ow_c66.h)
+MAILBOX = {1: 0xA8FF0000, 2: 0xA9FF0000}      # core -> physical address (ow_c66.h)
 MAGIC = 0x3636574F                            # "OW66"
 CMD_OFFSET = 0x100
 STAGES = {0: "not started", 1: "main entered", 2: "OS_init passed", 3: "service task running"}
@@ -21,7 +21,8 @@ class Mailbox:
         self.m = mmap.mmap(self.fd, 0x1000, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=addr)
 
     def status(self):
-        return dict(zip(FIELDS, struct.unpack_from("<6I", self.m, 0)))
+        # one aligned 32-bit word at a time: /dev/mem maps this as device memory
+        return {f: struct.unpack_from("<I", self.m, 4 * i)[0] for i, f in enumerate(FIELDS)}
 
     def ping(self, value):
         struct.pack_into("<I", self.m, CMD_OFFSET, value)
