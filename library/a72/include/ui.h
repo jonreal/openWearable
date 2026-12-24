@@ -33,6 +33,7 @@ typedef struct {
   int nn_enable;    // Flag to run C7x TIDL inference (-n given)
   char nn_net[256]; // compiled net.bin path
   char nn_io[256];  // io descriptor path
+  int dsp_core;     // C66x core for the filter service (-p 1|2); 0 = off
 } ui_flags_t;
 
 typedef struct {

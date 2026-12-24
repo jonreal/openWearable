@@ -52,7 +52,8 @@ int main(int argc, char **argv) {
   int nnFlag = 0;
   char netfile[256] = {0};
   char iofile[256] = {0};
-  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:")) != -1) {
+  int dspCore = 0;
+  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:")) != -1) {
     switch (c) {
       case 'v':
         uiflags.debug = 1;
@@ -91,6 +92,10 @@ int main(int argc, char **argv) {
       case 'i':
         snprintf(iofile, sizeof(iofile), "%s", optarg);
         printf("\nC7x io file: %s.\n\n", iofile);
+        break;
+      case 'p':
+        dspCore = atoi(optarg);
+        printf("\nC66x filter service on core %d.\n\n", dspCore);
         break;
     }
   }
@@ -137,6 +142,7 @@ int main(int argc, char **argv) {
   uiflags.nodma = nodmaFlag;
   uiflags.show_stats = statsFlag;
   uiflags.nn_enable = nnFlag;
+  uiflags.dsp_core = dspCore;
   if (nnFlag) {
     if (iofile[0] == '\0') {
       printf("\n-n requires -i <io descriptor>.\n");
