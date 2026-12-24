@@ -7,9 +7,10 @@
  * The signal is a stand-in for real sensor channels: eight sines, one per
  * channel, generated from each PRU sample's frame counter, each with a DC offset.
  * Replace the body of DspSample() with e.g. (float)s->r5f_state.adc[ch].
- * With the default filter the expected envelopes are about
- *   5 Hz 0.04, 20 Hz 0.50, 50..300 Hz 0.71, 450 Hz 0.50, 480 Hz 0.11
- * (a unit sine has RMS 0.707; the band edges are the -3 dB points).
+ * This app brings its own C66x code (c66loop.c: band-pass, then a mean-absolute-
+ * value envelope), so the expected envelopes are about
+ *   5 Hz 0.03, 20 Hz 0.43, 50..300 Hz 0.64, 450 Hz 0.45, 480 Hz 0.10
+ * (the mean absolute value of a unit sine is 2/pi = 0.637).
 =============================================================================*/
 #include "dsp.h"
 #include "fix16.h"

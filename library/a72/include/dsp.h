@@ -21,8 +21,10 @@
 // A72 <-> C66x filter service plumbing (generic; what is filtered and where the
 // result goes is the app's, in the Dsp* hooks below).
 //
-// DspStart() opens the mailbox of one C66x core (c66/ow/src/ow_c66.h protocol),
-// sends the app's filter config and spawns a worker thread. The thread follows
+// DspStart() first puts the right firmware on the chosen C66x core: the app's own
+// image if it has one (apps/<app>/c66loop.c, installed as j7-c66_N-<app>-fw.ow),
+// otherwise the default image (c66/ow). It then opens the core's mailbox
+// (c66/ow/src/ow_c66.h protocol), sends the app's config and spawns a worker thread. The thread follows
 // the PRU state ring: every sample the PRU completes is passed to the C66x
 // exactly once and in order, in blocks, so the filters on the C66x see one
 // continuous stream. After each block the per-channel envelopes come back and
@@ -33,24 +35,27 @@
 
 #define DSP_MAX_CH        8u
 #define DSP_MAX_SECTIONS  4u
+#define DSP_N_USER        8u
 
 // One biquad section, a0 = 1:  y = b0 x + b1 x[-1] + b2 x[-2] - a1 y[-1] - a2 y[-2]
 typedef struct {
   float b0, b1, b2, a1, a2;
 } dsp_biquad_t;
 
-// Applied to every channel: the biquad cascade, then the envelope
-// env += alpha * (y*y - env), reported as sqrt(env).
+// What the C66x hooks are told. The default hooks apply the biquad cascade to
+// every channel, then the envelope env += alpha * (y*y - env), reported as
+// sqrt(env); an app's own hooks may use the fields differently.
 typedef struct {
   uint32_t     n_sections;              // 0 .. DSP_MAX_SECTIONS
   float        env_alpha;               // 0 < alpha <= 1
   dsp_biquad_t section[DSP_MAX_SECTIONS];
+  float        user[DSP_N_USER];        // app-defined numbers for the app's own C66x hooks
 } dsp_config_t;
 
 // What comes back after each block.
 typedef struct {
   uint32_t n_ch;
-  float    env[DSP_MAX_CH];             // envelope at the end of the block
+  float    env[DSP_MAX_CH];             // per-channel value at the end of the block (envelope)
   uint32_t stamp;                       // state.frame of the block's last sample
   uint32_t blocks;                      // blocks processed so far
   uint32_t drops;                       // PRU samples the worker missed (should stay 0)
@@ -66,7 +71,7 @@ void     DspPublish(pru_mem_t* mem, const dsp_result_t* r);   // store the resul
 
 // --- library -------------------------------------------------------------------
 // Returns 0 on success; on failure the service is simply not running.
-int  DspStart(pru_mem_t* pru_mem, int core);
+int  DspStart(pru_mem_t* pru_mem, int core, const char* app);
 void DspStop(void);
 
 #endif /* _DSP_H_ */

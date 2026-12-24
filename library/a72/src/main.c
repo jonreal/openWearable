@@ -154,6 +154,7 @@ int main(int argc, char **argv) {
   uiflags.show_stats = statsFlag;
   uiflags.nn_enable = nnFlag;
   uiflags.dsp_core = dspCore;
+  snprintf(uiflags.app, sizeof(uiflags.app), "%s", FWSUFFIX);
   if (nnFlag) {
     if (iofile[0] == '\0') {
       printf("\n-n requires -i <io descriptor>.\n");

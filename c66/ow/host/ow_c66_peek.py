@@ -45,6 +45,8 @@ def main():
         alive = 90 <= rate <= 110
         s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
         show = lambda v: "not reached" if v == 0x7FFFFFFF else str(s32(v))
+        name = bytes(mb.m[0x30:0x30 + 32]).split(b"\0", 1)[0].decode("ascii", "replace")
+        print("core %d runs \"%s\" (mailbox version %d)" % (core, name, b["version"]))
         print("core %d start-up: Sciclient_init %s, tick route request %s (0 after a cold boot, -1 after a restart)"
               % (core, show(b["sci_init"]), show(b["irq_set"])))
         print("core %d @ 0x%08X: %s, beat %d (+%d in 1 s, expect 100), ticks %d (+%d, expect 1000)%s"

@@ -35,3 +35,8 @@ const char* const pru_fw_ext = ".ow";
 // R5F remoteproc node (main_r5fss0, lockstep -> one rproc = core0). The app loads OW
 // control firmware "j7-r5f0-<app>-fw.ow" onto it at runtime (R5fInit), like the PRUs.
 const char* const rp_r5f0 = "/dev/remoteproc/j7-main-r5f0_0";
+
+// C66x DSP remoteproc nodes: core 1 and core 2 of the filter service (-p 1 / -p 2).
+// An app's own image is "j7-c66_{0,1}-<app>-fw.ow"; without one the core runs the
+// default image, linked as "j7-c66_{0,1}-fw" (c66/ow). dsp.c loads the right one.
+const char* const rp_c66[2] = { "/dev/remoteproc/j7-c66_0", "/dev/remoteproc/j7-c66_1" };

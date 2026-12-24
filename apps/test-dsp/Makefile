@@ -160,6 +160,14 @@ install: $(BUILD_DIR)/$(PRU0_TARGET).elf $(BUILD_DIR)/$(PRU1_TARGET).elf $(BUILD
 	$(INSTALLNONEXEC) $(BUILD_DIR)/$(PRU0_TARGET).elf /lib/firmware/$(PRU0_FW)
 	$(INSTALLNONEXEC) $(BUILD_DIR)/$(PRU1_TARGET).elf /lib/firmware/$(PRU1_FW)
 	$(INSTALLNONEXEC) $(BUILD_DIR)/$(R5F0_FW) /lib/firmware/$(R5F0_FW)
+	@# The app's own C66x images, if it has any. They are built off-board (the C66x compiler
+	@# is x86-only): make -C c66/ow APP=<this directory> writes c66_1.out and c66_2.out here.
+	@for n in 1 2; do \
+	  if [ -f c66_$$n.out ]; then \
+	    echo "$(INSTALLNONEXEC) c66_$$n.out /lib/firmware/j7-c66_$$((n - 1))-$(APP_NAME)-fw.ow"; \
+	    $(INSTALLNONEXEC) c66_$$n.out /lib/firmware/j7-c66_$$((n - 1))-$(APP_NAME)-fw.ow; \
+	  fi; \
+	done
 
 # Link arm main app executable
 $(TARGET_DIR)/$(APP_NAME): $(CPU_OBJ) $(APP_CPU_OBJ) $(MAIN_OBJ)

@@ -14,6 +14,7 @@
 =============================================================================*/
 
 #include "dsp.h"
+#include "pru.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 
 extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 
@@ -30,14 +32,18 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 #define MB_CORE2      0xA9FF0000UL
 #define MB_LEN        0x10000UL
 #define MB_MAGIC      0x3636574Fu        // "OW66"
-#define MB_VERSION    2u
+#define MB_VERSION    3u
 #define MB_MAX_SAMP   256u               // samples per channel per request
 
 #define ST_MAGIC      0x0000             // status block (C66x writes)
+#define ST_STAGE      0x0008
 #define ST_VERSION    0x0018
 #define ST_DONE_SEQ   0x001C
 #define ST_ERROR      0x0020
 #define ST_CYCLES     0x0024
+#define ST_APP        0x0030             // char[32]: name of the hooks in the running image
+#define ST_APP_LEN    32u
+#define STAGE_TASK    3u                 // the firmware's service task is running
 #define CMD_REQ_SEQ   0x0104             // command block (A72 writes)
 #define CMD_N_CH      0x0108
 #define CMD_N_SAMP    0x010C
@@ -45,6 +51,7 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 #define CFG_NSECT     0x0200             // config block (A72 writes)
 #define CFG_ALPHA     0x0204
 #define CFG_SECTION   0x0208             // 5 floats per section
+#define CFG_USER      0x0258             // DSP_N_USER floats
 #define MB_INPUT      0x1000             // float in[ch][sample]
 #define MB_ENV        0xF000             // float envelope[ch]
 
@@ -72,6 +79,74 @@ __attribute__((weak)) uint32_t DspChannels(void) { return 0; }
 __attribute__((weak)) void     DspConfig(dsp_config_t* cfg) { cfg->n_sections = 0; cfg->env_alpha = 1.0f; }
 __attribute__((weak)) float    DspSample(const state_t* s, uint32_t ch) { (void)s; (void)ch; return 0.0f; }
 __attribute__((weak)) void     DspPublish(pru_mem_t* mem, const dsp_result_t* r) { (void)mem; (void)r; }
+
+// --- firmware on the C66x core ------------------------------------------------------
+static int sysfs_write(const char* path, const char* val) {
+  int fd = open(path, O_WRONLY);
+  if (fd < 0) return -1;
+  ssize_t n = write(fd, val, strlen(val));
+  close(fd);
+  return (n < 0) ? -1 : 0;
+}
+
+static int sysfs_read(const char* path, char* buf, size_t len) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return -1;
+  ssize_t n = read(fd, buf, len - 1);
+  close(fd);
+  if (n < 0) return -1;
+  buf[n] = '\0';
+  buf[strcspn(buf, "\n")] = '\0';
+  return 0;
+}
+
+// Put the right image on the core: the app's own if /lib/firmware holds one, else
+// the default. The app's own image is always reloaded, so a rebuilt image takes
+// effect at the next app start; the default is left alone if it is already there.
+// Stopping a core at run time needs the remoteproc module from c66/ow/kernel.
+static int dsp_load_firmware(int core, const char* app) {
+  const char* rp = rp_c66[core - 1];
+  char own[128], dflt[64], path[160], cur[128], state[32];
+  struct stat sb;
+
+  snprintf(own,  sizeof(own),  "%s-c66_%d-%s-fw%s", pru_fw_prefix, core - 1, app, pru_fw_ext);
+  snprintf(dflt, sizeof(dflt), "%s-c66_%d-fw", pru_fw_prefix, core - 1);
+  snprintf(path, sizeof(path), "/lib/firmware/%s", own);
+  const int has_own = (stat(path, &sb) == 0);
+  const char* want = has_own ? own : dflt;
+
+  snprintf(path, sizeof(path), "%s/firmware", rp);
+  if (sysfs_read(path, cur, sizeof(cur)) != 0) { printf("DSP: cannot read %s\n", path); return -1; }
+  snprintf(path, sizeof(path), "%s/state", rp);
+  if (sysfs_read(path, state, sizeof(state)) != 0) { printf("DSP: cannot read %s\n", path); return -1; }
+  const int running = (strcmp(state, "running") == 0);
+
+  if (!has_own && running && strcmp(cur, want) == 0)
+    return 0;                              // default image already in place
+
+  if (running && sysfs_write(path, "stop") != 0) {
+    printf("DSP: could not stop C66x core %d. Stopping a core at run time needs the\n"
+           "     remoteproc module from c66/ow/kernel and a firmware that is not hung.\n", core);
+    return -1;
+  }
+  wr32(ST_MAGIC, 0);                       // the status block is ours to clear while the core is down
+  snprintf(path, sizeof(path), "%s/firmware", rp);
+  if (sysfs_write(path, want) != 0) { printf("DSP: could not select firmware %s\n", want); return -1; }
+  snprintf(path, sizeof(path), "%s/state", rp);
+  if (sysfs_write(path, "start") != 0) { printf("DSP: could not start C66x core %d with %s\n", core, want); return -1; }
+  printf("DSP: loaded %s on C66x core %d.\n", want, core);
+  return 0;
+}
+
+// Wait until the firmware's service task is up (it sets its stage in the mailbox).
+static int dsp_wait_ready(void) {
+  for (int waited_ms = 0; waited_ms < 5000; waited_ms += 10) {
+    if (rd32(ST_MAGIC) == MB_MAGIC && rd32(ST_STAGE) == STAGE_TASK)
+      return 0;
+    usleep(10000);
+  }
+  return -1;
+}
 
 // Request one block and wait for it. Returns 0, a C66x error code, or -1 on timeout.
 static int dsp_request(uint32_t n_samp, uint32_t cfg_seq) {
@@ -146,7 +221,7 @@ static void* dsp_thread(void* arg) {
   return NULL;
 }
 
-int DspStart(pru_mem_t* pru_mem, int core) {
+int DspStart(pru_mem_t* pru_mem, int core, const char* app) {
   g_mem = pru_mem;
   g_nch = DspChannels();
   if (g_nch == 0 || g_nch > DSP_MAX_CH) {
@@ -164,11 +239,19 @@ int DspStart(pru_mem_t* pru_mem, int core) {
     close(g_fd); g_fd = -1; g_mb = NULL;
     return -1;
   }
-  if (rd32(ST_MAGIC) != MB_MAGIC || rd32(ST_VERSION) != MB_VERSION) {
-    printf("DSP: C66x core %d is not running the openWearable firmware (c66/ow).\n", core);
+  if (dsp_load_firmware(core, app) != 0) { DspStop(); return -1; }
+  if (dsp_wait_ready() != 0 || rd32(ST_VERSION) != MB_VERSION) {
+    printf("DSP: C66x core %d is not running a matching openWearable firmware (c66/ow, mailbox version %u).\n",
+           core, (unsigned)MB_VERSION);
     DspStop();
     return -1;
   }
+  char name[ST_APP_LEN + 1];
+  for (uint32_t i = 0; i < ST_APP_LEN; i += 4) {
+    uint32_t w = rd32(ST_APP + i);
+    memcpy(&name[i], &w, 4);
+  }
+  name[ST_APP_LEN] = '\0';
 
   dsp_config_t cfg;
   memset(&cfg, 0, sizeof(cfg));
@@ -181,9 +264,11 @@ int DspStart(pru_mem_t* pru_mem, int core) {
     for (uint32_t j = 0; j < 5; j++)
       wrf(CFG_SECTION + 20u * i + 4u * j, k[j]);
   }
+  for (uint32_t i = 0; i < DSP_N_USER; i++)
+    wrf(CFG_USER + 4u * i, cfg.user[i]);
 
-  printf("DSP: C66x core %d, %u channels, %u biquad sections; starting the filter thread.\n",
-         core, (unsigned)g_nch, (unsigned)cfg.n_sections);
+  printf("DSP: C66x core %d runs \"%s\"; %u channels, %u biquad sections; starting the filter thread.\n",
+         core, name, (unsigned)g_nch, (unsigned)cfg.n_sections);
 
   g_run = 1;
   if (pthread_create(&g_thr, NULL, dsp_thread, NULL) != 0) {

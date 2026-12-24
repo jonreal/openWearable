@@ -19,6 +19,7 @@ extern const char* const rp_pru0;
 extern const char* const rp_pru1;
 extern const char* const pru_fw_prefix;
 extern const char* const pru_fw_ext;   // ".ow" -- openWearable firmware marker
+extern const char* const rp_c66[2];    // C66x DSP remoteproc nodes (dsp.c)
 
 int PruMemMap(pru_mem_t* pru_mem);
 int PruInit(char* suffix);

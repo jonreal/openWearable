@@ -34,6 +34,7 @@ typedef struct {
   char nn_net[256]; // compiled net.bin path
   char nn_io[256];  // io descriptor path
   int dsp_core;     // C66x core for the filter service (-p 1|2); 0 = off
+  char app[64];     // app name (firmware suffix), to find the app's own C66x image
 } ui_flags_t;
 
 typedef struct {

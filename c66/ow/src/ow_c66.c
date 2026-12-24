@@ -1,6 +1,7 @@
-/* openWearable C66x service: a per-channel band-pass filter and envelope on
- * blocks of samples the A72 passes through the mailbox, plus a heartbeat and a
- * ping/pong word that show the core is alive. See ow_c66.h for the protocol.
+/* openWearable C66x framework: receives blocks of samples from the A72 through
+ * the mailbox, hands them to the app's hooks (c66loop.h) and returns the result,
+ * keeps a heartbeat and a ping/pong word that show the core is alive, and stops
+ * the core when Linux asks. See ow_c66.h for the mailbox protocol.
  */
 #include <math.h>
 #include <c6x.h>                          /* TSCL: the CPU cycle counter         */
@@ -11,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "ow_c66.h"
+#include "c66loop.h"
 
 #if defined(CPU_c6x_1)
   #define MAILBOX_ADDR  OW_C66_1_MAILBOX
@@ -49,16 +51,7 @@ static float*           const in  = (float*)          AT(OW_C66_INPUT_OFFSET);
 static float*           const out = (float*)          AT(OW_C66_OUTPUT_OFFSET);
 static float*           const env = (float*)          AT(OW_C66_ENV_OFFSET);
 
-/* Filter memory, kept between requests so consecutive blocks form one stream. */
-typedef struct {
-  float z1[OW_C66_MAX_SECTIONS];          /* transposed direct form II state     */
-  float z2[OW_C66_MAX_SECTIONS];
-  float power;                            /* smoothed y*y                        */
-} channel_t;
-
-static channel_t       chan[OW_C66_MAX_CH];
-static ow_c66_config_t active;            /* private copy of the config in use   */
-static uint32_t        active_cfg_seq = 0xFFFFFFFFu;
+static uint32_t active_cfg_seq = 0xFFFFFFFFu;   /* cfg_seq of the config the hooks hold */
 
 static void publish_status(void)          /* cache -> memory, where the A72 reads */
 {
@@ -67,52 +60,39 @@ static void publish_status(void)          /* cache -> memory, where the A72 read
 
 void ow_c66_mark(uint32_t stage)
 {
+  uint32_t i;
+
   st->magic   = OW_C66_MAGIC;
   st->core    = CORE_ID;
   st->version = OW_C66_VERSION;
   st->stage   = stage;
+  for (i = 0u; i < OW_C66_APP_NAME_LEN - 1u && C66AppName[i] != '\0'; ++i)
+    st->app[i] = C66AppName[i];
+  st->app[i] = '\0';
   publish_status();
 }
 
-/* Take the A72's config and clear the filter memory. */
+/* Hand the A72's config to the hooks, as a plain copy. */
 static void load_config(void)
 {
-  uint32_t c, s;
+  c66_config_t c;
+  uint32_t i;
+
   CacheP_Inv((const void*)cfg, sizeof(*cfg));
-  active.n_sections = cfg->n_sections;
-  active.env_alpha  = cfg->env_alpha;
-  for (s = 0u; s < OW_C66_MAX_SECTIONS; ++s)
-    active.section[s] = cfg->section[s];
-  for (c = 0u; c < OW_C66_MAX_CH; ++c) {
-    for (s = 0u; s < OW_C66_MAX_SECTIONS; ++s) {
-      chan[c].z1[s] = 0.0f;
-      chan[c].z2[s] = 0.0f;
-    }
-    chan[c].power = 0.0f;
+  c.n_sections = cfg->n_sections;
+  c.env_alpha  = cfg->env_alpha;
+  for (i = 0u; i < OW_C66_MAX_SECTIONS; ++i) {
+    c.section[i].b0 = cfg->section[i].b0;
+    c.section[i].b1 = cfg->section[i].b1;
+    c.section[i].b2 = cfg->section[i].b2;
+    c.section[i].a1 = cfg->section[i].a1;
+    c.section[i].a2 = cfg->section[i].a2;
   }
-}
-
-/* One channel, one block: biquad cascade, then the envelope. */
-static void process_channel(channel_t* ch, const float* x, float* y, uint32_t n, float* envelope)
-{
-  uint32_t i, s;
-  const uint32_t ns    = active.n_sections;
-  const float    alpha = active.env_alpha;
-  float power = ch->power;
-
-  for (i = 0u; i < n; ++i) {
-    float v = x[i];
-    for (s = 0u; s < ns; ++s) {
-      const float w = active.section[s].b0 * v + ch->z1[s];
-      ch->z1[s] = active.section[s].b1 * v - active.section[s].a1 * w + ch->z2[s];
-      ch->z2[s] = active.section[s].b2 * v - active.section[s].a2 * w;
-      v = w;
-    }
-    y[i]  = v;
-    power = power + alpha * (v * v - power);
-  }
-  ch->power = power;
-  *envelope = sqrtf(power);
+  for (i = 0u; i < OW_C66_N_USER; ++i)
+    c.user[i] = cfg->user[i];
+  if (c.n_sections > OW_C66_MAX_SECTIONS)
+    c.n_sections = OW_C66_MAX_SECTIONS;
+  C66Config(&c);
 }
 
 /* The RTOS tick comes from a DM timer whose interrupt the boot firmware has to
@@ -189,19 +169,16 @@ static uint32_t process_request(void)
 {
   const uint32_t n_ch   = cmd->n_ch;
   const uint32_t n_samp = cmd->n_samp;
-  uint32_t c;
 
   if (cmd->cfg_seq != active_cfg_seq) {
     load_config();
     active_cfg_seq = cmd->cfg_seq;
   }
-  if (n_ch == 0u || n_ch > OW_C66_MAX_CH || n_samp == 0u || n_samp > OW_C66_MAX_SAMPLES ||
-      active.n_sections > OW_C66_MAX_SECTIONS)
+  if (n_ch == 0u || n_ch > OW_C66_MAX_CH || n_samp == 0u || n_samp > OW_C66_MAX_SAMPLES)
     return OW_C66_ERR_SIZE;
 
   CacheP_Inv((const void*)in, n_ch * n_samp * sizeof(float));
-  for (c = 0u; c < n_ch; ++c)
-    process_channel(&chan[c], &in[c * n_samp], &out[c * n_samp], n_samp, &env[c]);
+  C66Process(in, out, env, n_ch, n_samp);
   CacheP_wb((const void*)out, n_ch * n_samp * sizeof(float));
   CacheP_wb((const void*)env, n_ch * sizeof(float));
   return OW_C66_OK;
@@ -213,11 +190,13 @@ void ow_c66_run(void)
   uint32_t loops     = 0u;
 
   TSCL = 0u;                              /* any write starts the cycle counter  */
+  CacheP_Inv((const void*)cmd, sizeof(*cmd));
   st->beat     = 0u;
   st->pong     = 0u;
-  st->done_seq = 0u;
+  st->done_seq = cmd->req_seq;            /* whatever is there predates this start: not a request */
   st->error    = OW_C66_OK;
   st->cycles   = 0u;
+  C66Init();
   ow_c66_mark(OW_C66_STAGE_TASK);
 
   for (;;) {                              /* once per RTOS tick (1 ms)           */

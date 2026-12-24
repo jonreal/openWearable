@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 #define OW_C66_MAGIC      0x3636574Fu     /* "OW66" */
-#define OW_C66_VERSION    2u              /* mailbox layout version              */
+#define OW_C66_VERSION    3u              /* mailbox layout version              */
 
 /* Mailbox address = top of the core's carveout (see linker/ow_c66_N.cmd). */
 #define OW_C66_1_MAILBOX  0xA8FF0000u     /* core 1: Linux remoteproc j7-c66_0   */
@@ -35,6 +35,9 @@
 #define OW_C66_MAX_CH        8u
 #define OW_C66_MAX_SAMPLES   256u         /* per channel, per request            */
 #define OW_C66_MAX_SECTIONS  4u           /* biquad sections per channel         */
+
+#define OW_C66_APP_NAME_LEN  32u
+#define OW_C66_N_USER        8u           /* app-defined numbers in the config   */
 
 /* How far start-up got. A value that stops changing names the step that hung. */
 #define OW_C66_STAGE_MAIN     1u          /* main() entered                      */
@@ -59,6 +62,7 @@ typedef struct {
   volatile uint32_t cycles;               /* CPU cycles the last request took    */
   volatile int32_t  sci_init;             /* start-up: Sciclient_init() result   */
   volatile int32_t  irq_set;              /* start-up: tick-interrupt route request result */
+  volatile char     app[OW_C66_APP_NAME_LEN];  /* C66AppName of the hooks built into this image */
 } ow_c66_status_t;
 
 #define OW_C66_NOT_REACHED  0x7FFFFFFF    /* value of the two results above until the call returns */
@@ -76,12 +80,15 @@ typedef struct {
   volatile float b0, b1, b2, a1, a2;
 } ow_c66_biquad_t;
 
-/* The processing applied to every channel: a cascade of biquads, then an
- * envelope: env += alpha * (y*y - env), reported as sqrt(env). */
+/* What the A72 tells the processing hooks. The default hooks apply the biquad
+ * cascade to every channel and then an envelope: env += alpha * (y*y - env),
+ * reported as sqrt(env). An app's own hooks may read these fields differently
+ * and use user[] for anything else they need. */
 typedef struct {
   volatile uint32_t n_sections;           /* 0 .. OW_C66_MAX_SECTIONS (0 = no filter) */
   volatile float    env_alpha;            /* 0 < alpha <= 1                      */
   ow_c66_biquad_t   section[OW_C66_MAX_SECTIONS];
+  volatile float    user[OW_C66_N_USER];  /* app-defined                         */
 } ow_c66_config_t;
 
 void ow_c66_mark(uint32_t stage);         /* record a start-up stage             */

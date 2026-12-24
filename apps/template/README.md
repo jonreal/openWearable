@@ -12,7 +12,9 @@ Copy it and fill in the per-core hooks.
 - **C7x** (optional) — runs a TIDL MLP (16 in → 8 out); the A72 bridges features in
   and predictions out.
 - **C66x** (optional) — band-pass filters four channels taken from the PRU state ring
-  and returns their envelopes; the A72 bridges samples in and envelopes out.
+  and returns their envelopes; the A72 bridges samples in and envelopes out. The
+  app's own C66x code (`c66loop.c`, prebuilt as `c66_1.out` / `c66_2.out`) is loaded
+  onto the chosen core when the app starts.
 
 ## Run
 ```sh
@@ -24,8 +26,8 @@ apps/bin/template -p 1                                    # + C66x filtering (co
 ```
 - `-n <net.bin>` — C7x TIDL model  ·  `-i <io.bin>` — tensor/IO descriptor
 - **`-n` requires `-i`.** Without them, NN is disabled and the cores still run.
-- `-p <core>` — C66x filter service on DSP core 1 or 2. Needs the `c66/ow` firmware on
-  the DSP cores. `-n` and `-p` can be combined.
+- `-p <core>` — C66x filtering on DSP core 1 or 2. Needs the `c66/ow` firmware on the DSP
+  cores and the remoteproc module from `c66/ow/kernel`. `-n` and `-p` can be combined.
 - Ships `ow_tiny_net.bin` + `ow_tiny_io.bin`.  (`-v` debug rows, `-s` stats.)
 
 ## Use as a starting point
@@ -37,6 +39,7 @@ Copy `apps/template/` → `apps/<yourapp>/` and edit the hooks:
 | `r5floop.c` | R5F | real-time compute |
 | `cpuloop.c` | A72 | orchestration |
 | `nnloop.c` | C7x | model features / how the output is used |
-| `dsploop.c` | C66x | channels to filter, the filter, where the envelopes go |
+| `dsploop.c` | A72 → C66x | channels to send, filter coefficients, where the envelopes go |
+| `c66loop.c` | C66x | the processing itself; rebuild off-board with `make -C c66/ow APP=$PWD` |
 | `uiloop.c` | A72 | menu, logging, `PruLoadParams` |
 | `state.h` / `format.c` | — | shared-mem layout + log schema |

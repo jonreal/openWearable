@@ -13,7 +13,8 @@ Built against Processor SDK RTOS J721E 11.02.02.04 with the C6000 compiler 8.3.7
 | Path | Content |
 |---|---|
 | `src/main.c` | Entry: cache setup, `OS_init`, one task, `OS_start` |
-| `src/ow_c66.c`, `src/ow_c66.h` | The service task and the mailbox layout |
+| `src/ow_c66.c`, `src/ow_c66.h` | The framework: service task, request protocol, stop handling, mailbox layout |
+| `src/c66loop.h`, `src/c66loop.c` | The per-app hooks and their default (band-pass + RMS envelope) |
 | `src/ow_sciclient_abi3.c` | TI's `sciclient.c` compiled with the expected boot-firmware ABI major set to 3 |
 | `src/app_mem_map.h` | Stub for a header TI's resource table includes |
 | `linker/ow_c66_{1,2}.cmd` | Memory map and section placement per core |
@@ -55,6 +56,20 @@ make -C c66/ow PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04 CGT=/pa
 
 The build compiles `src/` and the SDK's `ipc_trace.c`, and links the SDK's prebuilt OSAL,
 FreeRTOS kernel, CSL and sciclient libraries for the C66x.
+
+## An app's own C66x code
+
+An app can replace the processing without touching the framework: it supplies the three hooks
+of `src/c66loop.h` (`C66Init`, `C66Config`, `C66Process`) and a name in `apps/<app>/c66loop.c`.
+
+```sh
+make -C c66/ow APP=/path/to/apps/<app>      # on the x86-64 host: writes c66_1.out, c66_2.out into the app
+```
+
+The app's Makefile installs them as `j7-c66_{0,1}-<app>-fw.ow`. When the app starts with
+`-p <core>`, the A72 library stops that core, loads the app's image and starts it, and prints
+the name of the hooks the core now runs. An app without its own image gets the default one.
+`apps/template` and `apps/test-dsp` are examples; this needs the module from `kernel/`.
 
 ## Notes
 

@@ -6,12 +6,14 @@
 Sends blocks of an 8-channel test signal (one sine per channel, each with a DC offset) through
 the mailbox, with the default EMG filter: a 20-450 Hz band-pass at 1 kHz sampling and a 50 ms
 envelope. Every output sample and envelope is compared with the same arithmetic done in Python.
+The reference is that of the default hooks (c66/ow/src/c66loop.c): run it against a core that
+has the default image, not an app's own.
 Needs no packages beyond the standard library. The mailbox layout is in src/ow_c66.h.
 """
 import math, mmap, os, struct, sys, time
 
 MAILBOX = {1: 0xA8FF0000, 2: 0xA9FF0000}
-SIZE, MAGIC, VERSION = 0x10000, 0x3636574F, 2
+SIZE, MAGIC, VERSION = 0x10000, 0x3636574F, 3
 STATUS, CMD, CONFIG, INPUT, OUTPUT, ENV = 0x0000, 0x0100, 0x0200, 0x1000, 0x8000, 0xF000
 N_CH, FS = 8, 1000.0
 

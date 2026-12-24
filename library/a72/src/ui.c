@@ -87,6 +87,7 @@ ui_flags_t UiInitFlags(void) {
   f.nn_net[0] = '\0';
   f.nn_io[0] = '\0';
   f.dsp_core = 0;    // C66x filter service off unless -p is given
+  f.app[0] = '\0';
   return f;
 }
 
@@ -123,7 +124,7 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
   }
 
   if (uidata.flag.dsp_core) {
-    if (DspStart(pru_mem, uidata.flag.dsp_core) != 0) {
+    if (DspStart(pru_mem, uidata.flag.dsp_core, uidata.flag.app) != 0) {
       printf("C66x filter service init failed -- continuing without it.\n");
       uidata.flag.dsp_core = 0;
     }
