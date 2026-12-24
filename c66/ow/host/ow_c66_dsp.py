@@ -57,11 +57,16 @@ def main():
     m = mmap.mmap(fd, SIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=MAILBOX[core])
     # /dev/mem maps this memory as device memory, where an access must be aligned to its own
     # size: move one 32-bit word at a time, never a multi-word copy.
-    u32 = lambda off: struct.unpack_from("<I", m, off)[0]
+    # Every access is one whole 32-bit word: the firmware may read a word at any moment, so
+    # it must never see one half-written (struct.pack_into with "<" stores byte by byte).
+    words  = memoryview(m).cast("I")
+    floats = memoryview(m).cast("f")
+    u32 = lambda off: words[off // 4]
     def put(off, fmt, values):                    # fmt "I" or "f"
+        view = words if fmt == "I" else floats
         for i, v in enumerate(values):
-            struct.pack_into("<" + fmt, m, off + 4 * i, v)
-    get_f = lambda off, count: [struct.unpack_from("<f", m, off + 4 * i)[0] for i in range(count)]
+            view[off // 4 + i] = v
+    get_f = lambda off, count: [floats[off // 4 + i] for i in range(count)]
     magic, version = u32(STATUS), u32(STATUS + 24)
     if magic != MAGIC or version != VERSION:
         print("core %d: no matching firmware (magic 0x%08X, mailbox version %d, want %d)" % (core, magic, version, VERSION))

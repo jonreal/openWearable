@@ -184,6 +184,23 @@ static uint32_t process_request(void)
   return OW_C66_OK;
 }
 
+/* Serve the request in the command block, if there is a new one. The caller has
+ * just refreshed its view of the block. Returns 1 if a request was served. */
+static int serve_if_requested(void)
+{
+  const uint32_t req = cmd->req_seq;
+  if (req == st->done_seq)
+    return 0;
+  const uint32_t t0 = TSCL;
+  st->error    = process_request();
+  st->cycles   = TSCL - t0;
+  st->done_seq = req;                     /* last: the output is complete        */
+  return 1;
+}
+
+/* How long the task stays awake after a request, in RTOS ticks (1 ms). */
+#define OW_C66_ATTENTIVE_TICKS 100u
+
 void ow_c66_run(void)
 {
   uint32_t last_ping = 0u;
@@ -199,17 +216,13 @@ void ow_c66_run(void)
   C66Init();
   ow_c66_mark(OW_C66_STAGE_TASK);
 
+  uint32_t quiet = OW_C66_ATTENTIVE_TICKS;   /* ticks since the last request: start idle */
+
   for (;;) {                              /* once per RTOS tick (1 ms)           */
     poll_stop_request();
     CacheP_Inv((const void*)cmd, sizeof(*cmd));
-
-    const uint32_t req = cmd->req_seq;
-    if (req != st->done_seq) {
-      const uint32_t t0 = TSCL;
-      st->error    = process_request();
-      st->cycles   = TSCL - t0;
-      st->done_seq = req;                 /* last: the output is complete        */
-    }
+    if (serve_if_requested())
+      quiet = 0u;
 
     const uint32_t ping = cmd->ping;
     if (ping != last_ping) {
@@ -222,6 +235,23 @@ void ow_c66_run(void)
     }
     st->ticks = (uint32_t)xTaskGetTickCount();
     publish_status();
-    TaskP_sleep(1u);
+
+    /* While requests keep coming, do not sleep: watch the command block for the
+     * rest of the tick, so a request is served within microseconds instead of
+     * waiting for the next tick. After OW_C66_ATTENTIVE_TICKS without one the
+     * task goes back to sleeping a tick at a time and the core idles. */
+    if (quiet < OW_C66_ATTENTIVE_TICKS) {
+      const TickType_t now = xTaskGetTickCount();
+      quiet++;
+      while (xTaskGetTickCount() == now) {
+        CacheP_Inv((const void*)cmd, sizeof(*cmd));
+        if (serve_if_requested()) {
+          quiet = 0u;
+          publish_status();
+        }
+      }
+    } else {
+      TaskP_sleep(1u);
+    }
   }
 }

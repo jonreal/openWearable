@@ -79,6 +79,13 @@ the name of the hooks the core now runs. An app without its own image gets the d
 - **Cache.** The C66x sets cacheability per 16 MiB block, so the mailbox shares a cached block
   with the code. The firmware writes back what it changes and invalidates what the A72 writes
   before reading it; blocks with different writers are on different cache lines.
+- **Response time.** The service task looks at the mailbox once per RTOS tick (1 ms) while idle.
+  After a request it stops sleeping and watches the mailbox continuously, so the next requests are
+  served within a few microseconds; 100 ms without a request and it goes back to sleep. The
+  first request after a pause can therefore take up to 1 ms.
+- **Whole words only.** Because the firmware may read the command block at any moment, the
+  A72 must write each 32-bit word in one store, and the request number last. In Python use a
+  `memoryview(...).cast("I")`; `struct.pack_into("<I", ...)` stores byte by byte.
 - **Start-up stages.** `stage` in the mailbox records how far start-up got (1 main, 2 `OS_init`
   returned, 3 task running); a value that stops short names the step that failed.
 - **Loading.** The cores load their firmware at boot. With the module from `kernel/` installed

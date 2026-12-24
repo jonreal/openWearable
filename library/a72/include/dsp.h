@@ -66,7 +66,7 @@ typedef struct {
 
 // --- app hooks (weak defaults in dsp.c) ---------------------------------------
 uint32_t DspChannels(void);                                   // channels to filter; 0 = service unused
-uint32_t DspBlock(void);                                      // PRU samples per block (default 10); sets the delay
+uint32_t DspBlock(const pru_mem_t* mem);                                    // PRU samples per block (default 10); sets the delay
 void     DspConfig(dsp_config_t* cfg);                        // fill in the filter
 float    DspSample(const state_t* s, uint32_t ch);            // channel `ch` of one completed PRU sample
 void     DspPublish(pru_mem_t* mem, const dsp_result_t* r);   // store the result where the app wants it

@@ -15,6 +15,7 @@
 
 #include "dsp.h"
 #include "pru.h"
+#include "rt.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -59,7 +60,7 @@ extern volatile sig_atomic_t sigexit;   // set by the SIGINT handler (ui.c)
 // DspBlock() samples are waiting, so every block has the same length. The state
 // ring holds STATE_BUFF_LEN samples, so the worker may run late by most of a ring
 // before samples are lost (counted in `drops`).
-#define DSP_POLL_US     200
+#define DSP_POLL_US     100
 #define DSP_TIMEOUT_US  100000           // a block takes well under 1 ms on the C66x
 
 static int               g_fd  = -1;
@@ -68,6 +69,7 @@ static pru_mem_t*        g_mem = NULL;
 static pthread_t         g_thr;
 static volatile int      g_run = 0;
 static uint32_t          g_nch = 0;
+static long g_trip_min = 0, g_trip_max = 0, g_trip_sum = 0, g_trip_n = 0;   // round-trip time, us
 
 // The mailbox is mapped as device memory: one aligned 32-bit access at a time.
 static inline void     wr32(uint32_t off, uint32_t v) { *(volatile uint32_t*)(g_mb + off) = v; }
@@ -77,7 +79,7 @@ static inline float    rdf(uint32_t off) { uint32_t u = rd32(off); float v; memc
 
 // --- weak default hooks: an app that does not use the service ---------------------
 __attribute__((weak)) uint32_t DspChannels(void) { return 0; }
-__attribute__((weak)) uint32_t DspBlock(void) { return 10; }
+__attribute__((weak)) uint32_t DspBlock(const pru_mem_t* mem) { (void)mem; return 10; }
 __attribute__((weak)) void     DspConfig(dsp_config_t* cfg) { cfg->n_sections = 0; cfg->env_alpha = 1.0f; }
 __attribute__((weak)) float    DspSample(const state_t* s, uint32_t ch) { (void)s; (void)ch; return 0.0f; }
 __attribute__((weak)) void     DspPublish(pru_mem_t* mem, const dsp_result_t* r) { (void)mem; (void)r; }
@@ -157,10 +159,17 @@ static int dsp_request(uint32_t n_samp, uint32_t cfg_seq) {
   wr32(CMD_N_SAMP, n_samp);
   wr32(CMD_CFG_SEQ, cfg_seq);
   wr32(CMD_REQ_SEQ, req);                // last: this is what the C66x acts on
-  for (long waited = 0; rd32(ST_DONE_SEQ) != req; waited += 100) {
-    if (waited >= DSP_TIMEOUT_US) return -1;
-    usleep(100);
+  struct timespec t0;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  while (rd32(ST_DONE_SEQ) != req) {
+    if (RtMicrosSince(&t0) >= DSP_TIMEOUT_US) return -1;
+    RtWaitStep(&t0);
   }
+  long us = RtMicrosSince(&t0);            // request -> answer, as the A72 sees it
+  if (g_trip_n == 0 || us < g_trip_min) g_trip_min = us;
+  if (us > g_trip_max) g_trip_max = us;
+  g_trip_sum += us;
+  g_trip_n++;
   return (int)rd32(ST_ERROR);
 }
 
@@ -173,6 +182,7 @@ static void* dsp_thread(void* arg) {
   sigaddset(&set, SIGIO);
   sigaddset(&set, SIGINT);
   pthread_sigmask(SIG_BLOCK, &set, NULL);
+  RtThisThread("DSP", RT_BRIDGE_PRIORITY);
 
   const shared_mem_t* s = g_mem->s;
   const uint32_t cfg_seq = rd32(CMD_CFG_SEQ) + 1u;      // a new value: the C66x reloads the config
@@ -190,7 +200,7 @@ static void* dsp_thread(void* arg) {
   uint32_t expect = 0;                                   // frame number that slot should carry
   int have_expect = 0;
   int said = 0;
-  uint32_t block = DspBlock();                           // samples per block
+  uint32_t block = DspBlock(g_mem);                         // samples per block
   if (block < 1u) block = 1u;
   if (block > MB_MAX_SAMP) block = MB_MAX_SAMP;
 
@@ -300,6 +310,9 @@ void DspStop(void) {
   if (g_run) {
     g_run = 0;
     pthread_join(g_thr, NULL);
+    if (g_trip_n > 0)
+      printf("DSP: %ld blocks; request to answer min %ld, mean %ld, max %ld us.\n",
+             g_trip_n, g_trip_min, g_trip_sum / g_trip_n, g_trip_max);
   }
   if (g_mb && g_mb != MAP_FAILED) {
     munmap((void*)g_mb, MB_LEN);

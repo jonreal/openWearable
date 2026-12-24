@@ -3,13 +3,16 @@
 
     python3 test/latency.py                 # 30 s run of apps/template, C66x core 1
     python3 test/latency.py --seconds 120 --core 2
+    python3 test/latency.py --block 1 --rate 4000 --load     # 1-sample blocks, 0.25 ms ticks, busy A72
     python3 test/latency.py --log FILE      # analyse an existing template log instead
 
 The template is run with the whole chain (PRU samples -> C66x filter -> C7x model) and logs
 every PRU tick. Each result carries the frame number of the data it was computed from
 (dsp_stamp, nn_stamp), and the PRU snapshots the results on every tick, so the log holds, in
 the PRU's own time base, when a sample was taken and on which tick its result became visible
-to the PRU. No clock other than the PRU loop is involved; the resolution is one tick.
+to the PRU. No clock other than the PRU loop is involved; the resolution is one tick, so
+raise --rate to see below a millisecond. --block sets the samples per C66x block and --load
+keeps both A72 cores busy with other work during the run.
 
 Three paths are reported, each two ways:
   C66x   sample -> its envelope visible to the PRU
@@ -19,6 +22,7 @@ Three paths are reported, each two ways:
   "any tick"    the age of the result the PRU holds, over all ticks (what a controller sees)
 """
 import argparse
+import json
 import os
 import re
 import resource
@@ -117,20 +121,43 @@ def main():
     ap.add_argument("--core", type=int, default=1, choices=(1, 2), help="C66x core")
     ap.add_argument("--log", help="analyse this log instead of running the app")
     ap.add_argument("--keep", action="store_true", help="keep the log of the run")
+    ap.add_argument("--block", type=int, default=None, help="PRU samples per C66x block (c66_block_samples)")
+    ap.add_argument("--rate", type=int, default=None, help="PRU loop rate in Hz (loop_rate_hz)")
+    ap.add_argument("--load", action="store_true", help="run two busy processes alongside the app")
     a = ap.parse_args()
     if a.log:
         return analyse(a.log)
 
     log = "/tmp/ow-latency-%d.owlog" % int(time.time())
+    settings = {}
+    if a.block is not None:
+        settings["c66_block_samples"] = a.block
+    if a.rate is not None:
+        settings["loop_rate_hz"] = a.rate
+    config = log.replace(".owlog", ".json")
+    json.dump(settings, open(config, "w"))
+    load = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(2 if a.load else 0)]
     cmd = [os.path.join(ROOT, "apps/bin/template"), "-t", str(a.seconds), "-o", log, "-p", str(a.core),
+           "-c", config,
            "-n", os.path.join(ROOT, "tidl/ow/models/ow_tiny_net.bin"),
            "-i", os.path.join(ROOT, "tidl/ow/models/ow_tiny_io.bin")]
-    p = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, universal_newlines=True, timeout=a.seconds + 120)
+    try:
+        p = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=a.seconds + 120)
+    finally:
+        for proc in load:
+            proc.kill()
+        os.remove(config)
     if p.returncode != 0 or not os.path.exists(log):
         sys.exit("template ended with status %d\n%s" % (p.returncode, (p.stdout + p.stderr)[-400:]))
     use = resource.getrusage(resource.RUSAGE_CHILDREN)
-    print("A72 time used by the app: %.0f %% of one core" % (100.0 * (use.ru_utime + use.ru_stime) / a.seconds))
+    print("settings: %s%s" % (json.dumps(settings) if settings else "the app's defaults",
+                              "; two busy processes alongside" if a.load else ""))
+    if not a.load:
+        print("A72 time used by the app: %.0f %% of one core" % (100.0 * (use.ru_utime + use.ru_stime) / a.seconds))
+    trip = re.search(r"DSP: .*request to answer.*", p.stdout)
+    if trip:
+        print("A72's own clock: " + trip.group(0)[5:])
     rc = analyse(log)
     if a.keep:
         print("log kept: " + log)

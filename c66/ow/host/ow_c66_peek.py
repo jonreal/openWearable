@@ -20,13 +20,14 @@ class Mailbox:
     def __init__(self, addr):
         self.fd = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
         self.m = mmap.mmap(self.fd, 0x1000, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=addr)
+        self.words = memoryview(self.m).cast("I")
 
     def status(self):
         # one aligned 32-bit word at a time: /dev/mem maps this as device memory
-        return {f: struct.unpack_from("<I", self.m, 4 * i)[0] for i, f in enumerate(FIELDS)}
+        return {f: self.words[i] for i, f in enumerate(FIELDS)}
 
     def ping(self, value):
-        struct.pack_into("<I", self.m, CMD_OFFSET, value)
+        self.words[CMD_OFFSET // 4] = value    # one whole word: the firmware may read at any moment
 
 
 def main():

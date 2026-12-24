@@ -14,6 +14,7 @@
 =============================================================================*/
 
 #include "nn.h"
+#include "rt.h"
 #include "nnloop.h"
 #include "fix16.h"
 #include <stdio.h>
@@ -96,10 +97,8 @@ static int nn_invoke(const float* in, float* out, long timeout_us) {
   clock_gettime(CLOCK_MONOTONIC, &t0);
   while (rd32(MB_DONE) != DONE_MAGIC) {
     if (!g_run || sigexit) return -2;
-    struct timespec t1;
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    long us = (t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L;
-    if (us > timeout_us) return -3;
+    if (RtMicrosSince(&t0) > timeout_us) return -3;
+    RtWaitStep(&t0);                      // look continuously at first, then sleep between looks
   }
   int st = (int)rd32(MB_STATUS);
   memcpy(out, (void*)(g_mb + MB_OUTPUT), N_OUT * sizeof(float));
@@ -116,6 +115,7 @@ static void* nn_thread(void* arg) {
   sigaddset(&set, SIGIO);
   sigaddset(&set, SIGINT);
   pthread_sigmask(SIG_BLOCK, &set, NULL);
+  RtThisThread("NN", RT_BRIDGE_PRIORITY);
 
   nn_feat_t feat;
   float out[N_OUT];

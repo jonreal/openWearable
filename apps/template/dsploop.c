@@ -37,13 +37,12 @@ uint32_t DspChannels(void) {
   return DSP_N_CH;
 }
 
-// PRU samples per block. The envelopes are refreshed once per block, so this sets how
-// old a result can be: about DSP_BLOCK + 2 ticks (measure with test/latency.py).
-#ifndef DSP_BLOCK
-#define DSP_BLOCK 10
-#endif
-uint32_t DspBlock(void) {
-  return DSP_BLOCK;
+// PRU samples per block (parameter c66_block_samples). The C66x filters every
+// sample either way; the block length is how often the result is refreshed: an
+// envelope is at most about one block plus a tick old (test/latency.py measures
+// it). Small blocks suit control, larger ones block-based processing.
+uint32_t DspBlock(const pru_mem_t* mem) {
+  return mem->p->dsp_block;
 }
 
 // The filter, applied to every channel: a cascade of biquads, then an envelope.

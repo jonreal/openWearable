@@ -70,5 +70,6 @@ const cfg_param_t ow_config[] = {
   { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
   { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 10, 1, 10000 },
   { "setpoint",                  CFG_FIX16, offsetof(param_mem_t, setpoint),     1, 0, -1, 1, CFG_LIVE },
+  { "c66_block_samples",         CFG_U32,   offsetof(param_mem_t, dsp_block),    1, 10, 1, 256 },
 };
 const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

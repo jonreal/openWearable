@@ -73,6 +73,7 @@ typedef struct {
   uint32_t fs_ticks;
   uint32_t r5f_decimate;   // R5F runs its hooks every Nth PRU frame (A72-set; no fw rebuild to retune)
   fix16_t  setpoint;       // example of a value a host may change while the app runs
+  uint32_t dsp_block;      // PRU samples per C66x block (A72-side; how often the envelopes refresh)
 } param_mem_t;
 
 
