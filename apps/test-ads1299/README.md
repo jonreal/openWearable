@@ -35,9 +35,19 @@ rates scale with the clock: "500 SPS" is 500.3 SPS.
 
 Defaults are in the `ow_config[]` table (`format.c`): 500 SPS, gain 24, and the
 **internal test signal** on every channel — a square wave of about 1.9 mV at
-about 1 Hz, so the board can be checked with no electrodes attached. To change them, put
-a file in `config/` and pass `-c <name>`: for electrodes, `{ "adc_input_mux_code": 0 }`;
-for a shorted-input noise check, 1. Codes are in `library/common/include/ads1299.h`.
+about 1 Hz, so the board can be checked with no electrodes attached. Other settings
+come from a file in `config/`, passed with `-c <name>`:
+
+| Setting | Values | Default |
+|---|---|---|
+| `adc_sample_rate_sps` | 250, 500, 1000, 2000, 4000, 8000, 16000 | 500 |
+| `adc_gain` | 1, 2, 4, 6, 8, 12, 24 | 24 |
+| `adc_input_test_signal` | 1 = internal test signal | 1 |
+| `adc_input_shorted` | 1 = inputs shorted (offset and noise check) | 0 |
+| `adc_single_ended_srb1` | 1 = every channel against SRB1 | 0 |
+
+With both `adc_input_*` settings at 0 the channels read the electrodes: `-c electrodes`.
+`-c shorted_inputs` is the noise check.
 
 ## Build & run
 
@@ -45,6 +55,7 @@ for a shorted-input noise check, 1. Codes are in `library/common/include/ads1299
 cd library && make
 cd apps/test-ads1299 && make
 apps/bin/test-ads1299            # -v for per-record debug rows
+apps/bin/test-ads1299 -c electrodes -u <host>   # electrodes, live in the web console
 ```
 
 `r` prints one sample, `w` watches live. A healthy link shows an `id` whose low

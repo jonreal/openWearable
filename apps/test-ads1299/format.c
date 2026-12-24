@@ -38,17 +38,18 @@ const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 //  log header. Names say what the number is and its unit.
 // ---------------------------------------------------------------------------
 //
-//  The adc_* values are the codes in library/common/include/ads1299.h, applied to
-//  all eight channels. Defaults: rate code 5 = 500 SPS, gain code 6 = gain 24,
-//  input mux code 5 = the internal test signal (a square wave of about 1.9 mV at
-//  about 1 Hz), so the board can be checked with no electrodes. For electrodes use
-//  input mux code 0; for a noise check with the inputs shorted, 1.
+//  The ADC settings apply to all eight channels and are written as what they
+//  mean, not as register codes (PruLoadParams in uiloop.c converts and checks
+//  them). The defaults select the internal test signal, a square wave of about
+//  1.9 mV at about 1 Hz, so the board can be checked with no electrodes.
+//  With both adc_input_* settings at 0 the channels read the electrodes.
 const cfg_param_t ow_config[] = {
   { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
   { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 1, 1, 10000 },
-  { "adc_rate_code",             CFG_U32,   offsetof(param_mem_t, adc_rate),     1, 5, 0, 6 },
-  { "adc_gain_code",             CFG_U32,   offsetof(param_mem_t, adc_gain),     1, 6, 0, 6 },
-  { "adc_input_mux_code",        CFG_U32,   offsetof(param_mem_t, adc_mux),      1, 5, 0, 5 },
+  { "adc_sample_rate_sps",       CFG_U32,   offsetof(param_mem_t, set_rate_sps), 1, 500, 250, 16000 },
+  { "adc_gain",                  CFG_U32,   offsetof(param_mem_t, set_gain),     1, 24, 1, 24 },
+  { "adc_input_test_signal",     CFG_U32,   offsetof(param_mem_t, set_test),     1, 1, 0, 1 },
+  { "adc_input_shorted",         CFG_U32,   offsetof(param_mem_t, set_shorted),  1, 0, 0, 1 },
   { "adc_single_ended_srb1",     CFG_U32,   offsetof(param_mem_t, adc_srb1),     1, 0, 0, 1 },
 };
 const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

@@ -192,15 +192,17 @@ def check_config():
     rc1, out1, err1 = run('{"loop_rate": 500}')
     rc2, out2, err2 = run('{"loop_rate_hz": 5}')
     rc3, out3, err3 = run('{"loop_rate_hz": 500,}')
+    left_running = not cores_stopped()            # a refused start must not leave the PRUs loaded
     refused = (rc1 != 0 and "not a parameter" in err1 and rc2 != 0 and "outside its range" in err2
                and rc3 != 0 and "not a JSON object" in err3)
     rc4, out4, err4 = sh([os.path.join(BIN, "template"), "-t", "3", "-c", "default"])
     named = rc4 == 0 and "apps/template/config/default.json" in out4
     os.remove(tmp)
-    ok = half and refused and named and cores_stopped()
+    ok = half and refused and named and cores_stopped() and not left_running
     report("config", ok, "loop_rate_hz 500 gives %.0f Hz; unknown name, out-of-range value and bad JSON %s; "
-           "-c default %s" % (hz, "all refused" if refused else "NOT all refused (%d %d %d)" % (rc1, rc2, rc3),
-                              "found in the app's config directory" if named else "NOT found"))
+           "-c default %s%s" % (hz, "all refused" if refused else "NOT all refused (%d %d %d)" % (rc1, rc2, rc3),
+                              "found in the app's config directory" if named else "NOT found",
+                                "; PRUs LEFT RUNNING after a refused start" if left_running else ""))
 
 
 def check_telemetry():

@@ -122,16 +122,11 @@ int main(int argc, char **argv) {
 
   PruPrintDebugBuffer(pru_mem.p->debug_buff);
 
-  if (configFlag) {
-    if (PruLoadParams(configfile, pru_mem.p) != 0) {
+  if (PruLoadParams(configFlag ? configfile : NULL, pru_mem.p) != 0) {
+    if (configFlag)
       printf("\nThe config file was not applied; not starting.\n");
-      return -1;
-    }
-  }
-  else {
-    if (PruLoadParams(NULL, pru_mem.p) != 0) {
-      return -1;
-    }
+    PruRestart();   // the PRU firmware was loaded above to map its memory: stop it again
+    return -1;
   }
   buff[0] = '\0';
   FormatSprintParams(pru_mem.p, buff);

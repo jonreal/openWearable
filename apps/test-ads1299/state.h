@@ -60,6 +60,12 @@ typedef struct {
   uint32_t adc_gain;       // ads1299_gain_t: PGA gain, all channels
   uint32_t adc_mux;        // ads1299_mux_t: channel input, all channels
   uint32_t adc_srb1;       // 1 = single-ended against SRB1
+  // The settings as they are written in a config file. PruLoadParams (uiloop.c)
+  // turns them into the register codes above, which are what the R5F reads.
+  uint32_t set_rate_sps;   // 250, 500, 1000, 2000, 4000, 8000 or 16000
+  uint32_t set_gain;       // 1, 2, 4, 6, 8, 12 or 24
+  uint32_t set_test;       // 1 = internal test signal on every channel
+  uint32_t set_shorted;    // 1 = inputs shorted (offset and noise check)
 } param_mem_t;
 
 

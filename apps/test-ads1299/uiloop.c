@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "config.h"
+#include "ads1299.h"   // register codes for the settings
 #include <stdlib.h>
 #include <stdio.h>
 #include <signal.h>
@@ -207,13 +208,44 @@ static void pwm_clkin_start(void) {
 
 // Parameters for this run: the defaults from the ow_config[] table in format.c,
 // then the config file if one was given (-c). Values derived from them are set here.
-int PruLoadParams(const char* file, param_mem_t* param) {
-  pin_clock_on("2170000.spi");   // McSPI7 SPI clock on for the R5F
-  pwm_clkin_start();             // ADS1299 CLK on EHRPWM2_A (P9.14)
+// Position of `value` in a list of allowed values, or -1.
+static int index_of(uint32_t value, const uint32_t* allowed, int n) {
+  for (int i = 0; i < n; i++)
+    if (allowed[i] == value)
+      return i;
+  return -1;
+}
 
+int PruLoadParams(const char* file, param_mem_t* param) {
   if (ConfigLoad(file, param) != 0)
     return -1;
 
+  // Settings -> ADS1299 register codes (library/common/include/ads1299.h). The
+  // lists are in code order: the position of a value is its code.
+  static const uint32_t rates[] = { 16000, 8000, 4000, 2000, 1000, 500, 250 };
+  static const uint32_t gains[] = { 1, 2, 4, 6, 8, 12, 24 };
+  int rate = index_of(param->set_rate_sps, rates, 7);
+  int gain = index_of(param->set_gain, gains, 7);
+  if (rate < 0) {
+    fprintf(stderr, "config: adc_sample_rate_sps must be 250, 500, 1000, 2000, 4000, 8000 or 16000\n");
+    return -1;
+  }
+  if (gain < 0) {
+    fprintf(stderr, "config: adc_gain must be 1, 2, 4, 6, 8, 12 or 24\n");
+    return -1;
+  }
+  if (param->set_test && param->set_shorted) {
+    fprintf(stderr, "config: adc_input_test_signal and adc_input_shorted cannot both be 1\n");
+    return -1;
+  }
+  param->adc_rate = (uint32_t) rate;
+  param->adc_gain = (uint32_t) gain;
+  param->adc_mux  = param->set_test ? ADS1299_MUX_TEST : param->set_shorted ? ADS1299_MUX_SHORT
+                                                                            : ADS1299_MUX_ELECTRODE;
+
   param->fs_ticks = HZ_TO_TICKS(param->fs_hz);   // loop period in PRU timer counts
+
+  pin_clock_on("2170000.spi");   // McSPI7 SPI clock on for the R5F
+  pwm_clkin_start();             // ADS1299 CLK on EHRPWM2_A (P9.14)
   return 0;
 }
