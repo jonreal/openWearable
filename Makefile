@@ -1,73 +1,27 @@
-# Top-level Makefile for OpenWearable
+# openWearable -- build everything on the board.
+#
+#   make            the PRU library, then every app in apps/
+#   make <app>      the library and one app, e.g. `make template`
+#   make clean      clean the library and every app
+#   make test       run the board self-test (test/README.md)
+#
+# Apps are found by their Makefile, so a new app needs no change here.
 
-# List of all applications
-APPS = template \
-      reflex \
-      load-cell-test \
-      lut-example \
-      sysID-dual-actuators \
-      plotter-example \
-      pam-cycle-test \
-      udptest \
-      test-pwm \
-      test-maxon \
-      pam-step-response \
-      close-all-valves \
-      maxon-freq-sweep \
-      antagonist-freq-sweep \
-      reflex-tracking \
-      tare-encoder \
-      thumbsup-triggered \
-      thumbsup-gas \
-      thumbsup-assist \
-      pamtest \
-      pam-starecase \
-      haptic-tracking \
-      haptic-eval \
-      haptic-experiment \
-      imutest \
-      buttontest \
-      test-blue-servos
+APPS := $(patsubst apps/%/Makefile,%,$(wildcard apps/*/Makefile))
 
-.PHONY: all clean $(APPS) clean-apps
+.PHONY: all library clean test $(APPS)
 
 all: $(APPS)
 
-# App targets (build each app)
-$(APPS):
-	@echo "Building $@..."
-	cd apps && $(MAKE) $@
+library:
+	$(MAKE) -C library
 
-# Clean specified app
-clean-%:
-	@echo "Cleaning $*..."
-	cd apps && $(MAKE) clean-$*
+$(APPS): library
+	$(MAKE) -C apps/$@
 
-# Clean all apps
-clean-apps:
-	@for app in $(APPS); do \
-		echo "Cleaning $$app..."; \
-		cd apps && $(MAKE) clean-$$app; \
-	done
+clean:
+	$(MAKE) -C library clean
+	@for app in $(APPS); do $(MAKE) -C apps/$$app clean; done
 
-# Clean everything
-clean: clean-apps
-	@echo "Cleaned all OpenWearable components"
-
-# Help target
-help:
-	@echo "OpenWearable Build System"
-	@echo "--------------------------"
-	@echo "Main targets:"
-	@echo "  all         - Build all apps"
-	@echo "  <app-name>  - Build specific app (e.g., 'make template')"
-	@echo ""
-	@echo "Clean targets:"
-	@echo "  clean       - Clean everything"
-	@echo "  clean-apps  - Clean all apps"
-	@echo "  clean-<app> - Clean specific app (e.g., 'make clean-template')"
-	@echo ""
-	@echo "Available apps:"
-	@for app in $(APPS); do \
-		echo "  $$app"; \
-	done
+test:
+	python3 test/selftest.py
