@@ -203,6 +203,73 @@ def check_config():
                               "found in the app's config directory" if named else "NOT found"))
 
 
+def check_telemetry():
+    # The template streams its state to this machine (-u) and takes commands back. Listen on
+    # the loopback address, then walk through: a command while disarmed (must be ignored),
+    # arm, the same command (must show up in the echo), an out-of-range value (must be
+    # refused), disarm. No package beyond the standard library is needed here; the host-side
+    # listener for real use is gui/scope.py.
+    import socket, struct
+    types = {"u8": "B", "i8": "b", "u16": "H", "i16": "h", "u32": "I", "i32": "i",
+             "u64": "Q", "i64": "q", "f32": "f", "f64": "d", "fix16": "i"}
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    rx.bind(("127.0.0.1", 1500))
+    rx.settimeout(0.2)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    say = lambda line: tx.sendto((line + "\n").encode(), ("127.0.0.1", 1501))
+    app = subprocess.Popen([os.path.join(BIN, "template"), "-t", "9", "-u", "127.0.0.1"], cwd=ROOT,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+    # (seconds after the first data frame, command); what the echo must show is checked below
+    script = [(1.0, "setpoint 0.5"), (2.0, "arm 1"), (3.0, "setpoint 0.5"), (4.0, "setpoint 5"), (5.0, "arm 0")]
+    rec, fields, rows, lost, last_seq, t0 = None, [], [], 0, None, None
+    deadline = time.time() + 40
+    while app.poll() is None and time.time() < deadline:
+        try:
+            pkt = rx.recv(2048)
+        except socket.timeout:
+            continue
+        if len(pkt) < 12 or pkt[:2] != b"OW":
+            continue
+        kind, seq = pkt[3], struct.unpack_from("<I", pkt, 8)[0]
+        if kind == 1:                                        # SCHEMA frame: the '#fields:' text
+            m = re.search(r"#fields:\s*(\S+)", pkt[12:].decode("ascii", "replace"))
+            if m and rec is None:
+                fields = [f.split(":") for f in m.group(1).split(",")]
+                rec = struct.Struct("<" + "".join(types[t] for _, t in fields))
+        elif kind == 0 and rec is not None and len(pkt) >= 12 + rec.size:
+            t0 = t0 or time.time()
+            if last_seq is not None:
+                lost += (seq - last_seq - 1) & 0xFFFFFFFF
+            last_seq = seq
+            v = dict(zip((n for n, _ in fields), rec.unpack_from(pkt, 12)))
+            rows.append((time.time() - t0, v["armed"], v["setpoint"] / 65536.0))
+            while script and rows[-1][0] >= script[0][0]:
+                say(script.pop(0)[1])
+    try:
+        out, err = app.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        app.kill()
+        out, err = app.communicate()
+    rx.close()
+    tx.close()
+    at = lambda t: min(rows, key=lambda r: abs(r[0] - t)) if rows else (0, -1, -1)   # the row nearest a time
+    ignored  = at(1.8)[1:] == (0, 0.0)                       # disarmed: the command changed nothing
+    armed    = at(2.8)[1] == 1
+    applied  = armed and abs(at(3.8)[2] - 0.5) < 0.001
+    refused  = abs(at(4.8)[2] - 0.5) < 0.001                 # 5 is outside -1..1: still 0.5
+    disarmed = at(5.8)[1] == 0
+    rate = len(rows) / rows[-1][0] if rows and rows[-1][0] > 0 else 0.0
+    ok = (app.returncode == 0 and ignored and applied and refused and disarmed and lost == 0
+          and 150 <= rate <= 250 and cores_stopped())
+    report("telemetry", ok, "%d frames at %.0f per second, %d lost; disarmed command %s, armed command %s, "
+           "out-of-range value %s, disarm %s"
+           % (len(rows), rate, lost, "ignored" if ignored else "NOT ignored", "applied" if applied else "NOT applied",
+              "refused" if refused else "NOT refused", "seen" if disarmed else "NOT seen")
+           if rows else "no telemetry frames received (app status %s): %s" % (app.returncode, (err or "")[-160:]))
+
+
 def check_latency():
     # Template block length is 10 samples: a C66x result should be visible to the PRU within a
     # few ticks of its newest sample, and the chain's output never older than block + a few ticks.
@@ -218,7 +285,7 @@ def check_latency():
 
 CHECKS = [("build", check_build), ("c66", check_c66), ("c7x", check_c7x), ("rate", check_rate),
           ("faults", check_faults), ("config", check_config), ("chain", check_chain), ("perapp", check_perapp),
-          ("latency", check_latency)]
+          ("telemetry", check_telemetry), ("latency", check_latency)]
 
 
 def main():

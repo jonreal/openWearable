@@ -60,6 +60,8 @@ typedef struct {
   volatile uint32_t frame;        // monotonic loop counter (PRU0 writes pru_count_t.frame)
   volatile uint32_t pru0var;
   volatile uint32_t pru1var;
+  volatile fix16_t  setpoint;     // param->setpoint as the PRU sees it (echo of a host command)
+  volatile uint32_t armed;        // 1 while the host has armed the command channel
   cpu_state_t cpu_state;
   r5f_state_t r5f_state;
  } state_t;
@@ -70,6 +72,7 @@ typedef struct {
   uint32_t fs_hz;
   uint32_t fs_ticks;
   uint32_t r5f_decimate;   // R5F runs its hooks every Nth PRU frame (A72-set; no fw rebuild to retune)
+  fix16_t  setpoint;       // example of a value a host may change while the app runs
 } param_mem_t;
 
 

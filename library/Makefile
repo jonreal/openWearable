@@ -63,6 +63,10 @@ $(LIBOWPRU): $(PRU_OBJ) $(COMMON_PRU_OBJ)
 	@mkdir -p $(TARGET_DIR)
 	$(AR) $(ARFLAGS) $@ $^
 
+# Rebuild every object when a header changes: an object built against an old struct
+# layout still links, and then misbehaves on the PRU.
+$(PRU_OBJ) $(COMMON_PRU_OBJ): $(wildcard $(LIB_DIR)/common/include/*.h) $(wildcard $(LIB_DIR)/pru/include/*.h)
+
 # Build PRU objects
 $(BUILD_DIR)/%.po: $(LIB_DIR)/pru/src/%.c
 	@echo "$(C2) \n Building PRU object: $@... $(RESET)"

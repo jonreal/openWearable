@@ -23,6 +23,7 @@ be using the board while it runs. No actuators are driven.
 | `config` | a JSON config file sets a parameter by name (the loop runs at the rate it asks for); a wrong name, an out-of-range value and malformed JSON each stop the app |
 | `chain` | `apps/template` with `-n -i -p`: PRU samples become C66x envelopes become C7x outputs, none dropped |
 | `perapp` | `apps/test-dsp` gets its own C66x image when it starts |
+| `telemetry` | the template streams its state over UDP with no frame lost, and takes commands back: ignored while disarmed, applied and echoed while armed, refused when out of range |
 | `latency` | a sample's C66x result reaches the PRU within 4 ms, and the chain's output is never older than 20 ms (`test/latency.py`) |
 
 Requirements: the `c66/ow` firmware installed (`make -C c66/ow install`), the remoteproc module

@@ -30,6 +30,8 @@ int PruWriteFirmware(char* suffix);
 int PruRestart(void);
 int PruCleanup(void);
 void PruCtlReset(shared_mem_t* s);
+void PruArmSet(shared_mem_t* s, uint32_t mask);     // set / clear bits of the arm word;
+void PruArmClear(shared_mem_t* s, uint32_t mask);   // the only way the A72 writes it
 void PruSprintMalloc(const pru_mem_t* pru_mem, char* buff);
 void PruEnable(int en, shared_mem_t* s);
 int PruWaitReady(const shared_mem_t* s);

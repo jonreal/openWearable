@@ -52,6 +52,8 @@ const ow_field_t ow_schema[] = {
   { "dsp_drops",  OW_U32, offsetof(state_t, cpu_state.dsp.drops)  },
   { "dsp_status", OW_I32, offsetof(state_t, cpu_state.dsp.status) },
   { "r5fvar",   OW_U32,   offsetof(state_t, r5f_state.r5fvar) },
+  { "setpoint", OW_FIX16, offsetof(state_t, setpoint)         },
+  { "armed",    OW_U32,   offsetof(state_t, armed)            },
 };
 const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 
@@ -61,10 +63,12 @@ const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 //  One row per parameter: { name, type, offsetof(param_mem_t, field), count,
 //  default, min, max }. A config file (-c <name> -> config/<name>.json) may set
 //  any of them; the values in use are printed at start-up and written into every
-//  log header. Names say what the number is and its unit.
+//  log header. Names say what the number is and its unit. A row that ends in
+//  CFG_LIVE may also be changed by a host while the app runs (-u, cmd.h).
 // ---------------------------------------------------------------------------
 const cfg_param_t ow_config[] = {
   { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
   { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 10, 1, 10000 },
+  { "setpoint",                  CFG_FIX16, offsetof(param_mem_t, setpoint),     1, 0, -1, 1, CFG_LIVE },
 };
 const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

@@ -66,6 +66,13 @@ int ConfigSet(void* param, const char* name, uint32_t index, double value) {
   return 0;
 }
 
+int ConfigSetLive(void* param, const char* name, double value) {
+  const cfg_param_t* p = find(name);
+  if (p == NULL || !p->live)
+    return -1;
+  return ConfigSet(param, name, 0, value);
+}
+
 static void list_names(void) {
   fprintf(stderr, "  this app's parameters:");
   for (size_t i = 0; i < ow_config_count; i++)

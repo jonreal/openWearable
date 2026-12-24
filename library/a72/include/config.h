@@ -48,7 +48,13 @@ typedef struct {
   uint32_t    count;     // 1 = a single number; N > 1 = an array of exactly N numbers
   double      def;       // default (every element, for an array)
   double      min, max;  // allowed range, inclusive
+  uint32_t    live;      // CFG_LIVE: may also be changed while the app runs (command channel)
 } cfg_param_t;
+
+// Last field of a row, optional. Most parameters are read once when the cores start, so
+// changing them mid-run would do nothing or leave the cores disagreeing; only rows marked
+// CFG_LIVE are accepted from the command channel.
+#define CFG_LIVE 1u
 
 // The app's table (format.c). Every app defines it: an app with no settings of
 // its own still lists the loop rate.
@@ -62,6 +68,10 @@ int ConfigLoad(const char* file, void* param);
 // Set one value by name (element `index` of an array). Returns 0, or -1 if the
 // name is unknown or the value is outside its range; nothing is changed then.
 int ConfigSet(void* param, const char* name, uint32_t index, double value);
+
+// The same, for a command received while the app runs: refused (-1) unless the row
+// is marked CFG_LIVE.
+int ConfigSetLive(void* param, const char* name, double value);
 
 // The current values as one JSON object on one line, e.g. for a log header.
 // Returns the number of characters written (not counting the terminator).

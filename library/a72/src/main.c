@@ -14,6 +14,7 @@
 =============================================================================*/
 
 #include "config.h"
+#include "cmd.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -192,6 +193,10 @@ int main(int argc, char **argv) {
     UiStartLog();
   }
 
+  // -u <host>: telemetry goes out; commands may come back (disarmed until "arm 1").
+  if (uiflags.udppublish)
+    CmdInit(&pru_mem);
+
   PruEnable(1, pru_mem.s);
   UiStartRunClock();
   R5fInit(FWSUFFIX);   // PRU ticking -> ICSSG clocked; stop park + load control fw
@@ -210,6 +215,7 @@ int main(int argc, char **argv) {
   // a fault raised by a real-time core (which has already stopped both PRUs).
   if (UiLogging())
     UiStopAndSaveLog();
+  CmdCleanup();   // no more commands; disarms
   R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
   PruEnable(0, pru_mem.s);
   PruRestart();

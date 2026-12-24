@@ -64,8 +64,12 @@ static void UiTimerCallback(int sig) {
   //  RosPubPublish(uidata.ros, uidata.rosbuffer);
   //}
 
-  if (uidata.flag.udppublish)
+  if (uidata.flag.udppublish) {
     UdpPublish(uidata.log, uidata.udp);
+    static unsigned schema_beat = 0;
+    if ((schema_beat++ % 200) == 0)      // about once a second: lets a late listener start
+      UdpPublishSchema(uidata.udp);
+  }
 
   CpuLoop(uidata.cpu_state);
 
@@ -226,11 +230,12 @@ void UiWelcome(void) {
 }
 
 // A72->PRU commands (the A72 owns the arm word): set/clear/read own command bits.
+// Through PruArmSet/Clear, because the command-channel thread writes the same word.
 void UiSetCmd(const pru_mem_t* pru_mem, uint32_t mask) {
-  pru_mem->s->arm |= mask;
+  PruArmSet(pru_mem->s, mask);
 }
 void UiClearCmd(const pru_mem_t* pru_mem, uint32_t mask) {
-  pru_mem->s->arm &= ~mask;
+  PruArmClear(pru_mem->s, mask);
 }
 int UiGetCmd(const pru_mem_t* pru_mem, uint32_t mask) {
   return (pru_mem->s->arm & mask) != 0;

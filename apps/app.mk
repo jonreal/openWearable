@@ -131,10 +131,13 @@ MAIN_OBJ = $(BUILD_DIR)/$(TARGET).o
 # Header dependencies: rebuild every core's objects and firmware when one of the app's
 # headers changes. state.h is the shared-memory contract (PRU, R5F and A72 all include
 # it); a core built against an old copy disagrees with the others on the memory layout.
+# The same goes for the library's headers: an object built against an old struct
+# layout links without complaint and then misbehaves.
 APP_HDRS = $(wildcard *.h)
+LIB_HDRS = $(wildcard $(OW_DIR)/library/*/include/*.h)
 $(CPU_OBJ) $(APP_CPU_OBJ) $(MAIN_OBJ) $(APP_PRU_OBJ) \
 $(BUILD_DIR)/$(PRU0_TARGET).po $(BUILD_DIR)/$(PRU1_TARGET).po \
-$(BUILD_DIR)/$(R5F0_FW): $(APP_HDRS)
+$(BUILD_DIR)/$(R5F0_FW): $(APP_HDRS) $(LIB_HDRS)
 
 # Compiler settings
 CC = gcc

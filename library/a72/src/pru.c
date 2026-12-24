@@ -288,7 +288,40 @@ int PruCleanup(void) {
 //
 // Input:   pointer to pru control stuct (pru_ctl_t).
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// The arm word (A72 -> PRU: ARM_RUN, ARM_ARMED, app command bits).
+//
+// Only the A72 writes it, but from more than one thread: the main thread
+// (run/stop, app commands) and the command-channel thread (arm/disarm). A plain
+// `s->arm |= bit` from two threads can lose one of the changes. So the bits are
+// kept in a private copy that is changed atomically, and the shared word is
+// written from that copy; the writer checks the copy again afterwards, so the
+// last write always carries every change. No lock: safe from a signal handler.
+// (The shared word itself is device memory, where atomic instructions are not
+// guaranteed to work, hence the copy.)
+// ---------------------------------------------------------------------------
+static uint32_t arm_copy = 0;
+
+static void arm_publish(shared_mem_t* s) {
+  uint32_t v;
+  do {
+    v = __atomic_load_n(&arm_copy, __ATOMIC_SEQ_CST);
+    s->arm = v;
+  } while (v != __atomic_load_n(&arm_copy, __ATOMIC_SEQ_CST));
+}
+
+void PruArmSet(shared_mem_t* s, uint32_t mask) {
+  __atomic_fetch_or(&arm_copy, mask, __ATOMIC_SEQ_CST);
+  arm_publish(s);
+}
+
+void PruArmClear(shared_mem_t* s, uint32_t mask) {
+  __atomic_fetch_and(&arm_copy, ~mask, __ATOMIC_SEQ_CST);
+  arm_publish(s);
+}
+
 void PruCtlReset(shared_mem_t* s) {
+  __atomic_store_n(&arm_copy, 0, __ATOMIC_SEQ_CST);
   s->arm = 0; s->pru0 = 0; s->pru1 = 0;
   s->pru0_tick = 0; s->pru0_seq = 0; s->pru1_seq = 0;
 }
@@ -306,9 +339,9 @@ void PruCtlReset(shared_mem_t* s) {
 void PruSprintMalloc(const pru_mem_t* pru_mem, char* buff) {
   sprintf(buff,
           "#\n#Memory Allocation:\n"
-          "#\tParameter memory: %i bytes.\n"
-          "#\tLookup table memory: %i bytes.\n"
-          "#\tData memory: %i bytes.\n#",
+          "#\tParameter memory: %zu bytes.\n"
+          "#\tLookup table memory: %zu bytes.\n"
+          "#\tData memory: %zu bytes.\n#",
           sizeof(*(pru_mem->p)),
           sizeof(*(pru_mem->l)),
           sizeof(*(pru_mem->s)));
@@ -321,9 +354,9 @@ void PruSprintMalloc(const pru_mem_t* pru_mem, char* buff) {
 // ---------------------------------------------------------------------------
 void PruEnable(int en, shared_mem_t* s) {
   if (en == 1)
-    s->arm |= ARM_RUN;
+    PruArmSet(s, ARM_RUN);
   else
-    s->arm &= ~ARM_RUN;
+    PruArmClear(s, ARM_RUN);
 }
 
 // ---------------------------------------------------------------------------

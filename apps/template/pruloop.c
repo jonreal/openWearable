@@ -25,6 +25,11 @@ void Pru0Init(pru_mem_t* mem) {
 
 void Pru0UpdateState(const pru_view_t* view, pru_io_t* io) {
   io->s->pru0var++;
+
+  // Echo what the host commanded into the state, so it rides the telemetry and the
+  // log: the command channel sends no acknowledgement, the operator sees the echo.
+  io->s->setpoint = view->p->setpoint;
+  io->s->armed    = (*io->cmd & ARM_ARMED) ? 1u : 0u;
 }
 
 void Pru0UpdateControl(const pru_view_t* view, pru_io_t* io) {
