@@ -152,11 +152,12 @@ repo cloned — see Part D):
 ```bash
 make -C ~/openWearable/utils/r5f/park install   # R5F boot stub (required by every OW app)
 make -C ~/openWearable/tidl/ow        install   # C7x fleet-free firmware -> j7-c71_0-fw
+make -C ~/openWearable/c66/ow         install   # C66x firmware -> j7-c66_0-fw, j7-c66_1-fw
+make -C ~/openWearable/c66/ow/kernel dkms-install   # lets an app load its own C66x image without a reboot
 reboot                                           # applies the new DTB + firmware
 ```
-- **C66_0/C66_1** are enabled but have no in-repo firmware — they simply fail-to-load at boot
-  (harmless: the cores stay offline, the template app is unaffected). Deploy the TI `vision-apps`
-  fleet only if you need the C66 / TIOVX stack.
+- The C66x module step is explained in [`c66/ow/kernel/README.md`](../c66/ow/kernel/README.md);
+  without it the default C66x firmware still runs, but apps cannot swap it at run time.
 
 ### C.4 Verify the device tree + cores
 ```bash
@@ -177,27 +178,23 @@ cat /sys/class/remoteproc/remoteproc*/state   # the 5c00000.r5f (park) core shou
 git clone https://github.com/jonreal/openWearable.git ~/openWearable
 cd ~/openWearable && git checkout am64x         # or 'main' for AM335x boards
 
-cd ~/openWearable/library && make               # build the library FIRST
-cd ~/openWearable/apps/template && make         # build an app (A-core binary + core firmware)
-~/openWearable/apps/bin/template                # run (flags: -c <cfg> -l <lut> -v -d -s)
+cd ~/openWearable && make                       # the library, then every app (or: make template)
+~/openWearable/apps/bin/template                # run (flags: -v debug rows, -t <seconds>; see the app README)
+make test                                       # AI-64 only: self-test of every core type (test/README.md)
 ```
-Building an app installs core firmware to `/lib/firmware/` and the binary to `apps/bin/`.
+Building an app installs core firmware to `/lib/firmware/` and the binary to `apps/bin/`. Each
+app's `Makefile` names its sources; the rules are in `apps/app.mk`.
 
 ---
 
 ## Part E — Optional developer environment (dotfiles, editor)
 ```bash
-# E.1 dotfiles
-cp ~/openWearable/misc/bashrc    ~/.bashrc
-cp ~/openWearable/misc/vimrc     ~/.vimrc
-cp ~/openWearable/misc/gitconfig ~/.gitconfig
-
-# E.2 neovim
+# E.1 neovim
 sudo apt-get install neovim
 mkdir -p ~/.config/nvim
 ln -s ~/.vimrc ~/.config/nvim/init.vim
 
-# E.3 Vundle (vim plugin manager)
+# E.2 Vundle (vim plugin manager)
 git clone https://github.com/VundleVim/Vundle.vim.git ~/.vim/bundle/Vundle.vim
 nvim ~/.vimrc      # then run :PluginInstall
 ```

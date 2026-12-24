@@ -11,7 +11,7 @@ openWearable targets two BeagleBone families, maintained on separate branches:
 
 | Branch    | Board                   | SoC                   | Compute used for control |
 |-----------|-------------------------|-----------------------|--------------------------|
-| `master`  | BeagleBone Black / Blue | TI AM335x             | Cortex-A8 (Linux) + 2× PRU |
+| `main`    | BeagleBone Black / Blue | TI AM335x             | Cortex-A8 (Linux) + 2× PRU |
 | `am64x` † | **BeagleBone AI-64**    | TI **TDA4VM / J721E** | 2× A72 (Linux) + R5F + C7x(+MMA) + C66x + PRU-ICSSG |
 
 † Active development. The AI-64 branch is being extended from the 2-tier (PRU + Linux)
@@ -24,9 +24,9 @@ See **[docs/SETUP.md](docs/SETUP.md)** for the complete flash → toolchains →
 build guide for both boards. In short, on the board:
 
 ```bash
-cd library && make             # build the shared library first
-cd ../apps/template && make    # build an app: Linux binary + PRU firmware
-./bin/template                 # run  (flags: -c <cfg>  -l <lut>  -v  -d  -s)
+make                           # the library and every app (or: make template)
+apps/bin/template              # run  (flags: -v debug rows, -t <seconds>, -n/-i model, -p <C66x core>)
+make test                      # AI-64: check every core type (test/README.md)
 ```
 
 ## Architecture
@@ -36,10 +36,12 @@ Each app is assembled from a few per-core hook files (`pruloop.c`, `cpuloop.c`,
 region guarded by flow-control bits; each runs an `Init / Update / Cleanup` lifecycle, and
 the Linux side loads the real-time firmware via remoteproc. Full detail:
 
-- **[CLAUDE.md](CLAUDE.md)** — architecture overview, build/deploy workflow, conventions.
 - **[library/README.md](library/README.md)** — the per-core library layout.
-- **[docs/C7X-TIDL.md](docs/C7X-TIDL.md)** — the C7x + MMA deep-learning bring-up
-  (vision_apps firmware fleet, TIDL runtime, on-device inference).
+- **[apps/template/README.md](apps/template/README.md)** — the model app; `apps/app.mk` holds the build rules.
+- **[tidl/ow/README.md](tidl/ow/README.md)** — C7x firmware and models (neural-network inference).
+- **[c66/ow/README.md](c66/ow/README.md)** — C66x firmware (signal processing), default and per app.
+- **[test/README.md](test/README.md)** — the board self-test.
+- **[docs/C7X-TIDL.md](docs/C7X-TIDL.md)** — TI's full `vision_apps` stack on the C7x (optional).
 
 ## Project structure
 
@@ -48,7 +50,10 @@ library/      Shared core, separated per compute core:
   common/       cross-core memory contract (mem_types.h, fix16.h, …)
   a72/          Cortex-A72 / Linux code (remoteproc loader, UI, logging, sensors)
   pru/          PRU firmware + drivers
+  r5f/          Cortex-R5F firmware (hard real-time control, bus drivers)
 apps/         Applications (template = starting point) + config/ (parameter & LUT files)
+tidl/  c66/   Firmware for the C7x and the C66x cores, built on an x86-64 host
+test/         Board self-test
 device-tree/  Per-board device trees
 docs/         Setup guide + design docs
 gui/  utils/  hardware/  scripts/   Visualization, tools, PCBs, helpers
