@@ -4,7 +4,10 @@
 #include "mem_types.h"
 
 #define HZ_TO_TICKS(hz) ((uint32_t)((float)PRU_CLK/hz))
-#define PRU_CLK           200000000
+// The control loop is timed by the ICSSG IEP counter, which on the J721E counts
+// at 250 MHz (iepclk-mux in the kernel's clock summary). The AM335x value was
+// 200 MHz; with that here a 1 kHz request ran at 1.25 kHz.
+#define PRU_CLK           250000000
 
 #define PRU_SHARED_RAM_BASE 0x30010000
 #define PRU_SHARED_RAM_SIZE 0x00010000
