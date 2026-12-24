@@ -22,9 +22,18 @@
 #define GPIO0_BASE  0x00600000u
 #define GPIO1_BASE  0x00601000u
 
+/* Lines above 31: the same registers repeat every 0x28 for each further 32 lines
+ * (Linux gpio-davinci layout). Pass GPIO_BANK(base, line) as `base` and
+ * GPIO_BIT(line) as `bit`, e.g. main_gpio0 line 45 = P9.12. For lines 0..31 this
+ * is the instance base and (1u << line), as before. */
+#define GPIO_BANK(base, line)  ((base) + 0x28u * ((uint32_t)(line) / 32u))
+#define GPIO_BIT(line)         (1u << ((uint32_t)(line) % 32u))
+
 uint32_t gpioReach(uint32_t base);                 /* read dir: reach self-check */
 void     gpioInitOutput(uint32_t base, uint32_t bit); /* idle high, then dir=out */
+void     gpioInitInput(uint32_t base, uint32_t bit);  /* dir=in                  */
 void     gpioSet(uint32_t base, uint32_t bit);
 void     gpioClr(uint32_t base, uint32_t bit);
+uint32_t gpioRead(uint32_t base, uint32_t bit);       /* pin level: 0 or 1       */
 
 #endif /* OW_GPIO_J721E_H_ */

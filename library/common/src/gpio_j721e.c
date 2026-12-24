@@ -35,3 +35,13 @@ void gpioInitOutput(uint32_t base, uint32_t bit)
   HWREG(base + GPIO_SET)  = bit;    /* preset high (idle) before enabling output */
   HWREG(base + GPIO_DIR) &= ~bit;   /* 0 = output */
 }
+
+void gpioInitInput(uint32_t base, uint32_t bit)
+{
+  HWREG(base + GPIO_DIR) |= bit;    /* 1 = input */
+}
+
+uint32_t gpioRead(uint32_t base, uint32_t bit)
+{
+  return (HWREG(base + GPIO_IN) & bit) ? 1u : 0u;
+}
