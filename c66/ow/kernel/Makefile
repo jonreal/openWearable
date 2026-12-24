@@ -4,7 +4,10 @@
 #     make -C c66/ow/kernel            fetch the driver source for the running kernel, patch, build
 #     make -C c66/ow/kernel install    install as .../updates/ti_k3_common.ko (the stock module stays)
 #     make -C c66/ow/kernel uninstall  remove it again
-# A reboot loads the installed module. Needs the linux-headers package of the running kernel.
+#     make -C c66/ow/kernel dkms-install    register with DKMS instead (needs the dkms package):
+#                                           rebuilt automatically for every newly installed kernel
+#     make -C c66/ow/kernel dkms-uninstall  remove the DKMS registration
+# A reboot loads the installed module. Needs the linux-headers package of the kernel built for.
 
 KVER  ?= $(shell uname -r)
 KDIR  ?= /lib/modules/$(KVER)/build
@@ -19,7 +22,11 @@ PATCH := $(HERE)/0001-remoteproc-k3-reset-a-C66x-after-its-shutdown-ack.patch
 KNOWN := 69bdb0717b4cda90b0aa4a9c48d801cb0109ad0a588149d7f3cb722a9b5f834c
 DEST  := /lib/modules/$(KVER)/updates
 
-.PHONY: all install uninstall clean
+DKMS_NAME := ow-k3-common
+DKMS_VER  := 1.0
+DKMS_SRC  := /usr/src/$(DKMS_NAME)-$(DKMS_VER)
+
+.PHONY: all install uninstall clean dkms-install dkms-uninstall
 all: $(BUILD)/ti_k3_common.ko
 
 $(BUILD)/.patched: $(PATCH)
@@ -48,3 +55,18 @@ uninstall:
 
 clean:
 	rm -rf $(BUILD)
+
+# DKMS: one registration, then every kernel install rebuilds the module by itself.
+dkms-install:
+	rm -f $(DEST)/ti_k3_common.ko
+	mkdir -p $(DKMS_SRC)
+	cp $(HERE)/Makefile $(HERE)/dkms.conf $(PATCH) $(DKMS_SRC)/
+	dkms add -m $(DKMS_NAME) -v $(DKMS_VER) 2>/dev/null || true
+	dkms build -m $(DKMS_NAME) -v $(DKMS_VER) -k $(KVER)
+	dkms install -m $(DKMS_NAME) -v $(DKMS_VER) -k $(KVER) --force
+	@dkms status $(DKMS_NAME); modinfo -F filename ti_k3_common
+
+dkms-uninstall:
+	dkms remove -m $(DKMS_NAME) -v $(DKMS_VER) --all || true
+	rm -rf $(DKMS_SRC)
+	depmod -a $(KVER)

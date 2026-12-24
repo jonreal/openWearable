@@ -18,7 +18,17 @@ make -C c66/ow/kernel install    # /lib/modules/<kernel>/updates/ti_k3_common.ko
 reboot
 ```
 
-`make -C c66/ow/kernel uninstall` and a reboot go back to the stock module. The source is
+To have the module rebuilt automatically whenever a new kernel is installed, register it with
+DKMS instead of the plain install (`apt install dkms` first):
+
+```sh
+make -C c66/ow/kernel dkms-install
+```
+
+DKMS runs the same recipe, so each rebuild fetches the driver source for the new kernel's tag:
+the board needs network access when a kernel is installed, and the new kernel's headers.
+
+`make -C c66/ow/kernel uninstall` (or `dkms-uninstall`) and a reboot go back to the stock module. The source is
 fetched from the BeagleBoard kernel tree at the tag of the running kernel (`v$(uname -r)`);
 written for and tested on `6.12.57-ti-arm64-r64`. After a kernel update, run the build again:
 if the patch no longer applies, the driver has changed and the patch needs a look.
