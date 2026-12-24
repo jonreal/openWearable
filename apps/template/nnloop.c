@@ -22,6 +22,7 @@
 // ---------------------------------------------------------------------------
 
 #include "nnloop.h"
+#include "dsploop.h"
 
 void NnInit(void) {
   // one-time warmup / scaling-constant setup goes here
@@ -37,7 +38,15 @@ void NnInit(void) {
 //    uint32_t idx = mem->s->cbuff_index;
 //    for (i=0..N_FEAT-1) { slot = (idx + 1 + i) % STATE_BUFF_LEN;       // old->new
 //                          feat->x[i] = fix16_to_float(mem->s->state[slot].pru1var); } )
+//
+// With the C66x filter running as well (-p), the model sees real features
+// instead: the last four envelope vectors the C66x returned (4 blocks x 4
+// channels = 16 inputs, oldest first). That is the whole chain in one app:
+// PRU samples -> C66x filtering -> C7x inference.
 void NnForward(const pru_mem_t* mem, nn_feat_t* feat) {
+  if (DspWindow(feat->x, N_FEAT))
+    return;
+
   uint32_t frame = mem->s->state[mem->s->cbuff_index].frame;
   for (int i = 0; i < N_FEAT; i++) {
     fix16_t f = (fix16_t)((frame * (uint32_t)(i + 1)) & 0xFFFF);  // [0,1) in Q16.16

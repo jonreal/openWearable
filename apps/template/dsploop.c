@@ -25,8 +25,10 @@
 // ---------------------------------------------------------------------------
 
 #include "dsp.h"
+#include "dsploop.h"
 #include "fix16.h"
 #include <math.h>
+#include <pthread.h>
 
 #define FS_HZ  1000.0f                   // PRU loop rate (PruLoadParams in uiloop.c)
 
@@ -58,10 +60,39 @@ float DspSample(const state_t* s, uint32_t ch) {
   return sinf(6.2831853f * tone_hz[ch] * t) + 0.5f * (float)ch;
 }
 
-// Store the result. Here: a seqlock write into cpu_state.dsp, which PRU0
-// snapshots into the state ring every tick, so the envelopes ride the log and
-// are readable by the PRU like the NN result.
+// A short history of envelope vectors for the C7x model (see dsploop.h). Written
+// by the filter thread, read by the inference thread.
+static float           hist[DSP_HISTORY][DSP_N_CH];
+static uint32_t        hist_count = 0;       // vectors stored so far
+static pthread_mutex_t hist_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int DspWindow(float* x, uint32_t n) {
+  int full = 0;
+  pthread_mutex_lock(&hist_lock);
+  if (hist_count >= DSP_HISTORY && n >= DSP_HISTORY * DSP_N_CH) {
+    for (uint32_t k = 0; k < DSP_HISTORY; k++) {             // oldest first
+      const float* v = hist[(hist_count + k) % DSP_HISTORY];
+      for (uint32_t c = 0; c < DSP_N_CH; c++)
+        x[k * DSP_N_CH + c] = v[c];
+    }
+    full = 1;
+  }
+  pthread_mutex_unlock(&hist_lock);
+  return full;
+}
+
+// Store the result. Here: into the history above, and a seqlock write into
+// cpu_state.dsp, which PRU0 snapshots into the state ring every tick, so the
+// envelopes ride the log and are readable by the PRU like the NN result.
 void DspPublish(pru_mem_t* mem, const dsp_result_t* r) {
+  if (r->status == 0) {
+    pthread_mutex_lock(&hist_lock);
+    for (uint32_t c = 0; c < DSP_N_CH; c++)
+      hist[hist_count % DSP_HISTORY][c] = r->env[c];
+    hist_count++;
+    pthread_mutex_unlock(&hist_lock);
+  }
+
   dsp_out_t* d = &mem->s->cpu_state.dsp;
   d->seq++;                              // odd: write in progress
   __sync_synchronize();

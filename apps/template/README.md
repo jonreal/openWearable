@@ -26,6 +26,8 @@ apps/bin/template -p 1                                    # + C66x filtering (co
 ```
 - `-n <net.bin>` — C7x TIDL model  ·  `-i <io.bin>` — tensor/IO descriptor
 - **`-n` requires `-i`.** Without them, NN is disabled and the cores still run.
+- **`-n ... -i ... -p <core>` together run the whole chain:** PRU samples are filtered on
+  the C66x and the last four envelope vectors (4 x 4 = 16 values) are the C7x model's input.
 - `-p <core>` — C66x filtering on DSP core 1 or 2. Needs the `c66/ow` firmware on the DSP
   cores and the remoteproc module from `c66/ow/kernel`. `-n` and `-p` can be combined.
 - Ships `ow_tiny_net.bin` + `ow_tiny_io.bin`.  (`-v` debug rows, `-s` stats.)
