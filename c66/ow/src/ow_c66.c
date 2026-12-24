@@ -7,6 +7,7 @@
 #include <ti/osal/osal.h>
 #include <ti/osal/TaskP.h>
 #include <ti/osal/CacheP.h>
+#include <ti/drv/sciclient/sciclient.h>
 #include "FreeRTOS.h"
 #include "task.h"
 #include "ow_c66.h"
@@ -22,6 +23,24 @@
 #endif
 
 #define AT(offset)  ((void*)(MAILBOX_ADDR + (offset)))
+
+/* Linux remoteproc's stop request. Before it resets a core the driver sends
+ * SHUTDOWN through the hardware mailbox (main NAVSS cluster 3, shared by the two
+ * C66x cores), waits for SHUTDOWN_ACK, and then requires the core to report
+ * itself idle within 2 ms. Core 1 receives on FIFO 1 and answers on FIFO 0;
+ * core 2 uses FIFOs 3 and 2 (the board device tree's mbox-c66-N). */
+#define HW_MBOX_BASE        0x31F83000u
+#define HW_MBOX_MESSAGE(f)  (*(volatile uint32_t*)(HW_MBOX_BASE + 0x40u + 4u * (f)))
+#define HW_MBOX_COUNT(f)    (*(volatile uint32_t*)(HW_MBOX_BASE + 0xC0u + 4u * (f)))
+#define RX_FIFO             (2u * (CORE_ID - 1u) + 1u)
+#define TX_FIFO             (2u * (CORE_ID - 1u))
+#define RP_MBOX_SHUTDOWN      0xFFFFFF14u
+#define RP_MBOX_SHUTDOWN_ACK  0xFFFFFF15u
+
+/* C66x power-down controller: with GEMPD set, the next IDLE powers the core's
+ * megamodule down, which is the state the SoC reports as "idle". */
+#define PDCCMD              (*(volatile uint32_t*)0x01810000u)
+#define PDCCMD_GEMPD        0x00010000u
 
 static ow_c66_status_t* const st  = (ow_c66_status_t*)AT(OW_C66_STATUS_OFFSET);
 static ow_c66_cmd_t*    const cmd = (ow_c66_cmd_t*)   AT(OW_C66_CMD_OFFSET);
@@ -96,6 +115,75 @@ static void process_channel(channel_t* ch, const float* x, float* y, uint32_t n,
   *envelope = sqrtf(power);
 }
 
+/* The RTOS tick comes from a DM timer whose interrupt the boot firmware has to
+ * route to this core: timer 0 to core 1 (host interrupt 21), timer 1 to core 2
+ * (host interrupt 20). These are the values TI's OS_init() uses
+ * (ti/osal/src/freertos/TaskP_freertos.c). */
+#if defined(CPU_c6x_1)
+  #define TICK_SRC   TISCI_DEV_TIMER0
+  #define TICK_DST   TISCI_DEV_C66SS0_CORE0
+  #define TICK_IRQ   21u
+#else
+  #define TICK_SRC   TISCI_DEV_TIMER1
+  #define TICK_DST   TISCI_DEV_C66SS1_CORE0
+  #define TICK_IRQ   20u
+#endif
+
+/* Replaces TI's OS_init() on this core, which makes the same two calls but stops
+ * dead if the route request fails. The route outlives a reset of the core (and
+ * the boot firmware refuses to release it), so when the firmware is restarted the
+ * request fails because the route is already there; that is not an error. Both
+ * results are recorded in the mailbox: after a cold boot the request returns 0,
+ * after a restart -1. */
+void ow_c66_os_init(void)
+{
+  Sciclient_ConfigPrms_t           config;
+  struct tisci_msg_rm_irq_set_req  req;
+  struct tisci_msg_rm_irq_set_resp resp;
+
+  st->sci_init    = OW_C66_NOT_REACHED;
+  st->irq_set     = OW_C66_NOT_REACHED;
+  publish_status();
+
+  Sciclient_configPrmsInit(&config);
+  st->sci_init = Sciclient_init(&config);
+  publish_status();
+
+  req.valid_params          = TISCI_MSG_VALUE_RM_DST_ID_VALID | TISCI_MSG_VALUE_RM_DST_HOST_IRQ_VALID;
+  req.src_id                = TICK_SRC;
+  req.src_index             = 0u;
+  req.dst_id                = TICK_DST;
+  req.dst_host_irq          = TICK_IRQ;
+  req.global_event          = 0u;
+  req.ia_id                 = 0u;
+  req.vint                  = 0u;
+  req.vint_status_bit_index = 0u;
+  req.secondary_host        = TISCI_MSG_VALUE_RM_UNUSED_SECONDARY_HOST;
+  st->irq_set = Sciclient_rmIrqSet(&req, &resp, SCICLIENT_SERVICE_WAIT_FOREVER);
+  publish_status();
+}
+
+/* Read whatever Linux sent through the hardware mailbox. A stop request is
+ * acknowledged and the core then powers down, with every interrupt masked, until
+ * Linux resets it; anything else (rpmsg notifications, which this firmware does
+ * not use) is discarded so the FIFO never fills. */
+static void poll_stop_request(void)
+{
+  while (HW_MBOX_COUNT(RX_FIFO) != 0u) {
+    if (HW_MBOX_MESSAGE(RX_FIFO) == RP_MBOX_SHUTDOWN) {
+      st->stage = OW_C66_STAGE_STOPPED;
+      publish_status();
+      _disable_interrupts();
+      IER = 0u;                           /* nothing may wake the core again     */
+      PDCCMD |= PDCCMD_GEMPD;
+      HW_MBOX_MESSAGE(TX_FIFO) = RP_MBOX_SHUTDOWN_ACK;
+      for (;;) {
+        asm(" IDLE");
+      }
+    }
+  }
+}
+
 /* Serve one request. Returns OW_C66_OK or an error code. */
 static uint32_t process_request(void)
 {
@@ -133,6 +221,7 @@ void ow_c66_run(void)
   ow_c66_mark(OW_C66_STAGE_TASK);
 
   for (;;) {                              /* once per RTOS tick (1 ms)           */
+    poll_stop_request();
     CacheP_Inv((const void*)cmd, sizeof(*cmd));
 
     const uint32_t req = cmd->req_seq;

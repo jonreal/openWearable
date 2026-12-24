@@ -38,7 +38,7 @@ int main(void)
   CacheP_setMar((void*)CARVEOUT_BLOCK, BLOCK_SIZE, CacheP_Mar_ENABLE);
   ow_c66_mark(OW_C66_STAGE_MAIN);
 
-  OS_init();                      /* routes the tick-timer interrupt through the boot firmware */
+  ow_c66_os_init();               /* routes the tick-timer interrupt through the boot firmware */
   ow_c66_mark(OW_C66_STAGE_OS_INIT);
 
   TaskP_Params_init(&params);

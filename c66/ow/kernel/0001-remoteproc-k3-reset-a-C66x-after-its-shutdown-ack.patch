@@ -1,0 +1,23 @@
+--- a/drivers/remoteproc/ti_k3_common.c
++++ b/drivers/remoteproc/ti_k3_common.c
+@@ -386,8 +386,18 @@
+ 	};
+ 
+ 	ret = readx_poll_timeout(is_core_in_wfi, kproc, stat, stat, 200, 2000);
+-	if (ret)
+-		return ret;
++	if (ret) {
++		/*
++		 * openWearable: a C66x does not report WFI through TISCI, so the
++		 * poll above always times out for it. The firmware has already
++		 * acknowledged the shutdown request, which is its promise that
++		 * it has stopped; reset it. Cores without a local reset (R5F,
++		 * C71x) do report WFI and keep the strict check.
++		 */
++		if (!kproc->data->uses_lreset)
++			return ret;
++		dev_dbg(dev, "no WFI status after shutdown ack, resetting\n");
++	}
+ 
+ 	return k3_rproc_reset(kproc);
+ }

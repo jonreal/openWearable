@@ -11,8 +11,9 @@ import mmap, os, struct, sys, time
 MAILBOX = {1: 0xA8FF0000, 2: 0xA9FF0000}      # core -> physical address (ow_c66.h)
 MAGIC = 0x3636574F                            # "OW66"
 CMD_OFFSET = 0x100
-STAGES = {0: "not started", 1: "main entered", 2: "OS_init passed", 3: "service task running"}
-FIELDS = ("magic", "core", "stage", "beat", "ticks", "pong")
+STAGES = {0: "not started", 1: "main entered", 2: "OS_init passed", 3: "service task running", 4: "stopped on request"}
+FIELDS = ("magic", "core", "stage", "beat", "ticks", "pong", "version", "done_seq", "error", "cycles",
+          "sci_init", "irq_set")
 
 
 class Mailbox:
@@ -42,6 +43,10 @@ def main():
         b = mb.status()
         rate = b["beat"] - a["beat"]
         alive = 90 <= rate <= 110
+        s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
+        show = lambda v: "not reached" if v == 0x7FFFFFFF else str(s32(v))
+        print("core %d start-up: Sciclient_init %s, tick route request %s (0 after a cold boot, -1 after a restart)"
+              % (core, show(b["sci_init"]), show(b["irq_set"])))
         print("core %d @ 0x%08X: %s, beat %d (+%d in 1 s, expect 100), ticks %d (+%d, expect 1000)%s"
               % (core, addr, STAGES.get(b["stage"], "stage %d" % b["stage"]), b["beat"], rate,
                  b["ticks"], b["ticks"] - a["ticks"], "" if alive else "   <-- NOT TICKING AS EXPECTED"))

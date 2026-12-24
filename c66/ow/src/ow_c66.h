@@ -40,6 +40,7 @@
 #define OW_C66_STAGE_MAIN     1u          /* main() entered                      */
 #define OW_C66_STAGE_OS_INIT  2u          /* OS_init() returned (boot-firmware calls ok) */
 #define OW_C66_STAGE_TASK     3u          /* the service task is running         */
+#define OW_C66_STAGE_STOPPED  4u          /* Linux asked the core to stop; it acknowledged and powered down */
 
 /* status.error */
 #define OW_C66_OK             0u
@@ -56,7 +57,11 @@ typedef struct {
   volatile uint32_t done_seq;             /* last request finished               */
   volatile uint32_t error;                /* OW_C66_OK or OW_C66_ERR_* of that request */
   volatile uint32_t cycles;               /* CPU cycles the last request took    */
+  volatile int32_t  sci_init;             /* start-up: Sciclient_init() result   */
+  volatile int32_t  irq_set;              /* start-up: tick-interrupt route request result */
 } ow_c66_status_t;
+
+#define OW_C66_NOT_REACHED  0x7FFFFFFF    /* value of the two results above until the call returns */
 
 typedef struct {
   volatile uint32_t ping;                 /* any value; the C66x answers ping + 1 */
@@ -80,6 +85,7 @@ typedef struct {
 } ow_c66_config_t;
 
 void ow_c66_mark(uint32_t stage);         /* record a start-up stage             */
+void ow_c66_os_init(void);                /* boot-firmware setup the RTOS tick needs */
 void ow_c66_run(void);                    /* the service loop; never returns     */
 
 #endif /* OW_C66_H_ */

@@ -1,0 +1,42 @@
+# c66/ow/kernel/Makefile -- rebuild the one remoteproc module that needs the patch in this
+# directory, on the board, against the running kernel's headers.
+#
+#     make -C c66/ow/kernel            fetch the driver source for the running kernel, patch, build
+#     make -C c66/ow/kernel install    install as .../updates/ti_k3_common.ko (the stock module stays)
+#     make -C c66/ow/kernel uninstall  remove it again
+# A reboot loads the installed module. Needs the linux-headers package of the running kernel.
+
+KVER  ?= $(shell uname -r)
+KDIR  ?= /lib/modules/$(KVER)/build
+TAG   ?= v$(KVER)
+RAW   ?= https://raw.githubusercontent.com/beagleboard/linux/$(TAG)/drivers/remoteproc
+HERE  := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+BUILD := $(HERE)/build
+FILES := ti_k3_common.c ti_k3_common.h ti_sci_proc.h omap_remoteproc.h remoteproc_internal.h
+PATCH := $(HERE)/0001-remoteproc-k3-reset-a-C66x-after-its-shutdown-ack.patch
+DEST  := /lib/modules/$(KVER)/updates
+
+.PHONY: all install uninstall clean
+all: $(BUILD)/ti_k3_common.ko
+
+$(BUILD)/.patched: $(PATCH)
+	mkdir -p $(BUILD)
+	for f in $(FILES); do curl -sfL -o $(BUILD)/$$f $(RAW)/$$f || exit 1; done
+	cd $(BUILD) && patch -p3 < $(PATCH)
+	printf 'obj-m := ti_k3_common.o\n' > $(BUILD)/Makefile
+	touch $@
+
+$(BUILD)/ti_k3_common.ko: $(BUILD)/.patched
+	$(MAKE) -C $(KDIR) M=$(BUILD) modules
+
+install: all
+	install -D -m 644 $(BUILD)/ti_k3_common.ko $(DEST)/ti_k3_common.ko
+	depmod -a $(KVER)
+	@modinfo -F filename ti_k3_common
+
+uninstall:
+	rm -f $(DEST)/ti_k3_common.ko
+	depmod -a $(KVER)
+
+clean:
+	rm -rf $(BUILD)

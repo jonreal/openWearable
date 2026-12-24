@@ -18,6 +18,7 @@ Built against Processor SDK RTOS J721E 11.02.02.04 with the C6000 compiler 8.3.7
 | `src/app_mem_map.h` | Stub for a header TI's resource table includes |
 | `linker/ow_c66_{1,2}.cmd` | Memory map and section placement per core |
 | `firmware/ow_c66_{1,2}.out` | Prebuilt images |
+| `kernel/` | Patch and build for the one Linux module that lets a C66x be stopped at run time |
 | `host/ow_c66_peek.py` | Board-side check: status, heartbeat rate, ping/pong |
 | `host/ow_c66_dsp.py` | Board-side check of the filter against the same arithmetic in Python |
 
@@ -65,8 +66,17 @@ FreeRTOS kernel, CSL and sciclient libraries for the C66x.
   before reading it; blocks with different writers are on different cache lines.
 - **Start-up stages.** `stage` in the mailbox records how far start-up got (1 main, 2 `OS_init`
   returned, 3 task running); a value that stops short names the step that failed.
-- **Loading.** The cores take new firmware at boot only. Linux refuses to stop a running core
-  because the firmware does not answer the driver's shutdown message.
+- **Loading.** The cores load their firmware at boot. With the module from `kernel/` installed
+  they can also be stopped and restarted at run time through
+  `/sys/class/remoteproc/remoteproc{0,1}/state`, to change firmware without a reboot. The
+  firmware acknowledges Linux's shutdown message and powers the core down (`poll_stop_request`).
+  Without that module a stop request leaves the core halted while Linux still lists it as
+  running; reboot to recover.
+- **Start-up after a restart.** The boot firmware keeps the tick-timer interrupt route across a
+  core reset and refuses a second request for it. `ow_c66_os_init()` therefore replaces TI's
+  `OS_init()`, makes the same two calls, and carries on when the route already exists. The
+  mailbox records both results (`sci_init`, `irq_set`): 0 and 0 after a cold boot, 0 and -1
+  after a restart.
 - **Mailbox access from Linux.** `/dev/mem` maps the carveout as device memory: read and write it
   one aligned 32-bit word at a time. A multi-word copy raises a bus error.
 - **Resource table.** TI's table (an rpmsg device and a trace buffer) is included unchanged for
