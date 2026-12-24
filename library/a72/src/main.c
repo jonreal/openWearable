@@ -134,6 +134,17 @@ int main(int argc, char **argv) {
     }
   }
 
+  // The PRU firmware reads its parameters once, as it starts: the loop period
+  // (fs_ticks) and whatever a hook's Init uses. It was started above, before the
+  // parameters of THIS run were written, so restart it now that they are in
+  // place. Without this the PRUs run with the previous run's parameters, and on
+  // the first run after a boot (parameter memory still zero) the loop timer
+  // never fires and nothing ticks.
+  if(PruInit(FWSUFFIX) != 0) {
+    printf("PruInit() failed.");
+    return -1;
+  }
+
   PruPrintDebugBuffer(pru_mem.p->debug_buff);
   UiWelcome();
 
