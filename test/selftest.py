@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Board self-test for openWearable on the BeagleBone AI-64. Run on the board, as root:
+
+    python3 test/selftest.py            everything (about three minutes)
+    python3 test/selftest.py --no-build skip rebuilding the library and the apps
+    python3 test/selftest.py chain c66  only the named checks
+
+Each check prints PASS or FAIL with the evidence; the exit status is the number of failures.
+It runs real firmware on every core type, so nothing else should be using the board. No
+actuators are driven: the apps used are template, test-dsp and test-fault.
+
+Checks:  build   library and every app build
+         c66     both C66x cores alive (default image), filter output matches a reference
+         c7x     C7x tiny-MLP inference matches its float reference
+         rate    the PRU control loop runs at the rate it is asked for
+         faults  every injected fault stops the run with the right report (apps/test-fault)
+         chain   template: PRU samples -> C66x envelopes -> C7x model, no samples dropped
+         perapp  an app's own C66x image is loaded when the app starts (apps/test-dsp)
+"""
+import glob, os, re, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.join(ROOT, "apps", "bin")
+RPROC = {"c66_1": "remoteproc0", "c66_2": "remoteproc1"}     # set from /sys at start
+results = []
+
+
+def sh(cmd, env=None, timeout=300):
+    """Run a command; return (status, stdout, stderr)."""
+    e = dict(os.environ, **(env or {}))
+    p = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=ROOT, env=e, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def report(name, ok, detail):
+    results.append((name, ok))
+    print("%-4s %-7s %s" % ("PASS" if ok else "FAIL", name, detail))
+    sys.stdout.flush()
+
+
+def find_rproc():
+    """Map the two C66x cores and the PRUs/R5F to their remoteproc nodes by device name."""
+    want = {"4d80800000.dsp": "c66_1", "4d81800000.dsp": "c66_2", "b034000.pru": "pru0",
+            "b038000.pru": "pru1", "5c00000.r5f": "r5f"}
+    for d in glob.glob("/sys/class/remoteproc/remoteproc*"):
+        name = open(d + "/name").read().strip()
+        if name in want:
+            RPROC[want[name]] = os.path.basename(d)
+
+
+def state(core):
+    return open("/sys/class/remoteproc/%s/state" % RPROC[core]).read().strip()
+
+
+def last_row(text):
+    """Last row of an app's -v debug output: tab-separated numbers, one row per logged state."""
+    rows = [l for l in text.splitlines() if re.match(r"^\d+\t", l)]
+    return [float(x) for x in rows[-1].split("\t") if x.strip() != ""] if rows else None
+
+
+def cores_stopped():
+    return all(state(c) == "offline" for c in ("pru0", "pru1"))
+
+
+# ---------------------------------------------------------------------------------------------
+def check_build():
+    rc, out, err = sh("make -C library", timeout=600)
+    failed = [] if rc == 0 else ["library"]
+    apps = sorted(os.path.basename(os.path.dirname(m)) for m in glob.glob(ROOT + "/apps/*/Makefile"))
+    for app in apps:
+        rc, out, err = sh("make -C apps/%s" % app, timeout=600)
+        if rc != 0 or not os.access(os.path.join(BIN, app), os.X_OK):
+            failed.append(app)
+    report("build", not failed, "%d apps" % len(apps) if not failed else "did not build: " + ", ".join(failed))
+
+
+def load_default_c66(core):
+    """Put the default C66x image on a core (an app may have left its own there)."""
+    d = "/sys/class/remoteproc/%s" % RPROC["c66_%d" % core]
+    default = "j7-c66_%d-fw" % (core - 1)
+    if open(d + "/firmware").read().strip() == default and state("c66_%d" % core) == "running":
+        return True
+    try:
+        if state("c66_%d" % core) == "running":
+            open(d + "/state", "w").write("stop")
+        open(d + "/firmware", "w").write(default)
+        open(d + "/state", "w").write("start")
+    except OSError:
+        return False
+    time.sleep(1.0)
+    return state("c66_%d" % core) == "running"
+
+
+def check_c66():
+    loaded = all(load_default_c66(c) for c in (1, 2))
+    if not loaded:
+        report("c66", False, "could not load the default image (is the module from c66/ow/kernel installed?)")
+        return
+    if not os.path.exists(os.path.join(ROOT, "c66/ow/host/ow_c66_peek.py")):
+        report("c66", False, "c66/ow/host is missing from this checkout")
+        return
+    rc, out, err = sh("python3 c66/ow/host/ow_c66_peek.py --ping")
+    alive = rc == 0 and out.strip().endswith("PASS")
+    worst = []
+    for core in (1, 2):
+        rc, out, err = sh("python3 c66/ow/host/ow_c66_dsp.py --core %d" % core)
+        m = re.search(r"output ([0-9.e+-]+), envelope ([0-9.e+-]+)", out)
+        worst.append(float(m.group(1)) if (m and rc == 0) else float("inf"))
+    ok = alive and max(worst) < 1e-3
+    report("c66", ok, "both cores alive, ping ok, filter differs from the reference by at most %.1e" % max(worst)
+           if ok else "alive=%s, filter difference %s" % (alive, worst))
+
+
+def check_c7x():
+    rc, out, err = sh("python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_net.bin tidl/ow/models/ow_tiny_io.bin",
+                      timeout=120)
+    m = re.search(r"max \|abs err\| =([0-9.]+)\s+(PASS|FAIL)", out)
+    ok = rc == 0 and m is not None and m.group(2) == "PASS"
+    report("c7x", ok, "tiny MLP, max error %s" % m.group(1) if m else "no result: " + (out + err).strip()[-120:])
+
+
+def check_rate():
+    seconds = 10
+    rc, out, err = sh([os.path.join(BIN, "test-fault"), "-v", "-t", str(seconds)])
+    row = last_row(out)
+    if rc != 0 or row is None:
+        report("rate", False, "test-fault -t %d ended with status %d" % (seconds, rc))
+        return
+    hz = row[0] / seconds                       # column 0 = frame; rows come every 96 frames
+    ok = 970.0 <= hz <= 1005.0 and cores_stopped()
+    report("rate", ok, "%.0f frames in %d s = %.0f Hz (asked for 1000); PRUs %s afterwards"
+           % (row[0], seconds, hz, "offline" if cores_stopped() else "STILL RUNNING"))
+
+
+def check_faults():
+    # mode -> (error code, core) expected in the [FAULT] line; see apps/test-fault/README.md
+    expect = {1: (7, "PRU1"), 2: (6, "PRU0"), 3: (6, "PRU1"), 4: (7, "R5F")}
+    bad = []
+    for mode, (code, core) in expect.items():
+        rc, out, err = sh([os.path.join(BIN, "test-fault"), "-t", "8"], env={"OW_FAULT": str(mode)})
+        m = re.search(r"\[FAULT\] run stopped: code=(\d+) core=(\w+)", err)
+        if not (rc == 2 and m and int(m.group(1)) == code and m.group(2) == core and cores_stopped()):
+            bad.append("mode %d: status %d, %s" % (mode, rc, m.group(0) if m else "no [FAULT] line"))
+    report("faults", not bad, "4 injected faults reported with the right code and core; PRUs offline after each"
+           if not bad else "; ".join(bad))
+
+
+def check_chain():
+    rc, out, err = sh([os.path.join(BIN, "template"), "-v", "-t", "15", "-n", "apps/template/ow_tiny_net.bin",
+                       "-i", "apps/template/ow_tiny_io.bin", "-p", "1"])
+    row = last_row(out)
+    if rc != 0 or row is None or len(row) < 22:
+        report("chain", False, "template ended with status %d: %s" % (rc, err.strip()[-120:]))
+        return
+    # template log schema (apps/template/format.c): frame pru0var pru1var cpuvar nn_y0..7
+    # nn_seq nn_stamp nn_status env1..4 dsp_drops dsp_status r5fvar
+    nn_y, nn_status, env, drops, dsp_status = row[4:12], row[14], row[15:19], row[19], row[20]
+    lo, hi = (0.02, 0.60, 0.60, 0.07), (0.08, 0.78, 0.78, 0.15)      # 5, 50, 200, 480 Hz channels
+    env_ok = all(l <= e <= h for e, l, h in zip(env, lo, hi))
+    nn_ok = nn_status == 0 and 0.36 <= nn_y[1] <= 0.50 and 0.32 <= nn_y[7] <= 0.44 and nn_y[2] == 0
+    ok = env_ok and nn_ok and drops == 0 and dsp_status == 0
+    report("chain", ok, "envelopes %s, model outputs y1=%.3f y7=%.3f, dropped samples %d"
+           % (" ".join("%.2f" % e for e in env), nn_y[1], nn_y[7], drops))
+
+
+def check_perapp():
+    rc, out, err = sh([os.path.join(BIN, "test-dsp"), "-v", "-t", "8", "-p", "2"])
+    row = last_row(out)
+    named = 'runs "test-dsp' in out
+    if rc != 0 or row is None or len(row) < 14:
+        report("perapp", False, "test-dsp ended with status %d: %s" % (rc, err.strip()[-120:]))
+        return
+    # test-dsp log schema: frame pru0var pru1var cpuvar env1..8 dsp_stamp dsp_blocks dsp_drops dsp_status r5fvar
+    env, drops = row[4:12], row[14]
+    mav = 0.58 <= env[3] <= 0.70                 # its own hooks give 2/pi = 0.637, not the default 0.707
+    ok = named and mav and drops == 0
+    report("perapp", ok, 'core 2 %s, 100 Hz envelope %.3f (its own hooks give 0.64, the default 0.71), dropped %d'
+           % ("runs test-dsp's image" if named else "did NOT report test-dsp's image", env[3], drops))
+
+
+CHECKS = [("build", check_build), ("c66", check_c66), ("c7x", check_c7x), ("rate", check_rate),
+          ("faults", check_faults), ("chain", check_chain), ("perapp", check_perapp)]
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    skip_build = "--no-build" in sys.argv
+    unknown = [a for a in args if a not in dict(CHECKS)]
+    if unknown or "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__)
+        return 2 if unknown else 0
+    if os.geteuid() != 0:
+        print("run as root (the checks load firmware and read /dev/mem)")
+        return 2
+    find_rproc()
+    for name, fn in CHECKS:
+        if (args and name not in args) or (name == "build" and skip_build and not args):
+            continue
+        try:
+            fn()
+        except Exception as e:                   # a check that crashes is a failed check
+            report(name, False, "%s: %s" % (type(e).__name__, e))
+    failed = [n for n, ok in results if not ok]
+    print("\n%d of %d checks passed%s" % (len(results) - len(failed), len(results),
+                                          "" if not failed else "; FAILED: " + ", ".join(failed)))
+    return len(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
