@@ -26,6 +26,11 @@ class Mailbox:
         # one aligned 32-bit word at a time: /dev/mem maps this as device memory
         return {f: self.words[i] for i, f in enumerate(FIELDS)}
 
+    def text(self, offset, length):
+        # a string in the mailbox, read one 32-bit word at a time like everything else
+        raw = b"".join(struct.pack("<I", self.words[offset // 4 + i]) for i in range(length // 4))
+        return raw.split(b"\0", 1)[0].decode("ascii", "replace")
+
     def ping(self, value):
         self.words[CMD_OFFSET // 4] = value    # one whole word: the firmware may read at any moment
 
@@ -46,8 +51,10 @@ def main():
         alive = 90 <= rate <= 110
         s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
         show = lambda v: "not reached" if v == 0x7FFFFFFF else str(s32(v))
-        name = bytes(mb.m[0x30:0x30 + 32]).split(b"\0", 1)[0].decode("ascii", "replace")
-        print("core %d runs \"%s\" (mailbox version %d)" % (core, name, b["version"]))
+        name = mb.text(0x30, 32)
+        src = mb.text(0x50, 20)
+        print("core %d runs \"%s\" (mailbox version %d), built from sources %s"
+              % (core, name, b["version"], src or "(not recorded)"))
         print("core %d start-up: Sciclient_init %s, tick route request %s (0 after a cold boot, -1 after a restart)"
               % (core, show(b["sci_init"]), show(b["irq_set"])))
         print("core %d @ 0x%08X: %s, beat %d (+%d in 1 s, expect 100), ticks %d (+%d, expect 1000)%s"

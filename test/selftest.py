@@ -92,6 +92,18 @@ def load_default_c66(core):
     return state("c66_%d" % core) == "running"
 
 
+def c66_sources():
+    """{core: fingerprint} of the sources each running C66x image says it was built from."""
+    rc, out, err = sh("python3 c66/ow/host/ow_c66_peek.py")
+    return {int(c): h for c, h in re.findall(r"core (\d) runs .* built from sources (\S+)", out)}
+
+
+def tree_sources(app=None):
+    """The same fingerprint, computed from this tree (c66/ow/srchash.sh)."""
+    rc, out, err = sh("sh c66/ow/srchash.sh" + (" apps/" + app if app else ""))
+    return out.strip()
+
+
 def check_c66():
     loaded = all(load_default_c66(c) for c in (1, 2))
     if not loaded:
@@ -107,9 +119,13 @@ def check_c66():
         rc, out, err = sh("python3 c66/ow/host/ow_c66_dsp.py --core %d" % core)
         m = re.search(r"output ([0-9.e+-]+), envelope ([0-9.e+-]+)", out)
         worst.append(float(m.group(1)) if (m and rc == 0) else float("inf"))
-    ok = alive and max(worst) < 1e-3
-    report("c66", ok, "both cores alive, ping ok, filter differs from the reference by at most %.1e" % max(worst)
-           if ok else "alive=%s, filter difference %s" % (alive, worst))
+    built, want = c66_sources(), tree_sources()
+    current = built.get(1) == want and built.get(2) == want        # the images match this tree's sources
+    ok = alive and max(worst) < 1e-3 and current
+    report("c66", ok, "both cores alive, ping ok, filter differs from the reference by at most %.1e; "
+           "images built from this tree's sources (%s)" % (max(worst), want)
+           if ok else "alive=%s, filter difference %s, images built from %s, this tree's sources are %s"
+           % (alive, worst, built, want))
 
 
 def check_c7x():
@@ -159,9 +175,11 @@ def check_chain():
     lo, hi = (0.02, 0.60, 0.60, 0.07), (0.08, 0.78, 0.78, 0.15)      # 5, 50, 200, 480 Hz channels
     env_ok = all(l <= e <= h for e, l, h in zip(env, lo, hi))
     nn_ok = nn_status == 0 and 0.36 <= nn_y[1] <= 0.50 and 0.32 <= nn_y[7] <= 0.44 and nn_y[2] == 0
-    ok = env_ok and nn_ok and drops == 0 and dsp_status == 0
-    report("chain", ok, "envelopes %s, model outputs y1=%.3f y7=%.3f, dropped samples %d"
-           % (" ".join("%.2f" % e for e in env), nn_y[1], nn_y[7], drops))
+    current = c66_sources().get(1) == tree_sources("template")     # the template's own C66x image is up to date
+    ok = env_ok and nn_ok and drops == 0 and dsp_status == 0 and current
+    report("chain", ok, "envelopes %s, model outputs y1=%.3f y7=%.3f, dropped samples %d%s"
+           % (" ".join("%.2f" % e for e in env), nn_y[1], nn_y[7], drops,
+              "" if current else "; the template's C66x image is NOT built from this tree's sources (rebuild it)"))
 
 
 def check_perapp():
@@ -175,8 +193,12 @@ def check_perapp():
     env, drops = row[4:12], row[14]
     mav = 0.58 <= env[3] <= 0.70                 # its own hooks give 2/pi = 0.637, not the default 0.707
     ok = named and mav and drops == 0
-    report("perapp", ok, 'core 2 %s, 100 Hz envelope %.3f (its own hooks give 0.64, the default 0.71), dropped %d'
-           % ("runs test-dsp's image" if named else "did NOT report test-dsp's image", env[3], drops))
+    current = c66_sources().get(2) == tree_sources("test-dsp")
+    report("perapp", ok and current,
+           'core 2 %s%s, 100 Hz envelope %.3f (its own hooks give 0.64, the default 0.71), dropped %d'
+           % ("runs test-dsp's image" if named else "did NOT report test-dsp's image",
+              ", built from this tree's sources" if current else ", but NOT built from this tree's sources (rebuild it)",
+              env[3], drops))
 
 
 def check_watchdog():

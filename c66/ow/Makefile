@@ -49,6 +49,15 @@ OUTDIR := $(HERE)/firmware
 OUTPRE := ow_c66_
 endif
 
+# The image carries a fingerprint of its sources (srchash.sh), reported in the mailbox.
+SRCHASH := $(shell sh $(HERE)/srchash.sh $(APP))
+DEFS += -DOW_SRC_HASH='"$(SRCHASH)"'
+# ow_c66.c holds the fingerprint, so it is recompiled whenever any source changes.
+$(BUILD)/srchash: FORCE
+	@mkdir -p $(BUILD)
+	@echo "$(SRCHASH)" | cmp -s - $@ || echo "$(SRCHASH)" > $@
+FORCE:
+
 SRCS := main.c ow_c66.c ow_sciclient_abi3.c ipc_trace.c
 vpath %.c $(SRC) $(VAPPS)
 
@@ -58,6 +67,7 @@ OBJS_$(1) := $$(addprefix $$(BUILD)/c$(1)/, $$(SRCS:.c=.obj))
 $$(BUILD)/c$(1)/%.obj: %.c
 	@mkdir -p $$(dir $$@)
 	$$(CL6X) $$(CFLAGS) $$(DEFS) -DCPU_c6x_$(1) -DBUILD_C66X_$(1) $$(IDIRS) --obj_directory=$$(dir $$@) -c $$<
+$$(BUILD)/c$(1)/ow_c66.obj: $$(BUILD)/srchash
 $$(BUILD)/c$(1)/c66loop.obj: $$(HOOKS) $$(SRC)/c66loop.h $$(SRC)/ow_c66.h
 	@mkdir -p $$(dir $$@)
 	$$(CL6X) $$(CFLAGS) $$(DEFS) -DCPU_c6x_$(1) -DBUILD_C66X_$(1) $$(IDIRS) --obj_directory=$$(dir $$@) -c $$<
@@ -77,7 +87,7 @@ endef
 $(eval $(call CORE,1))
 $(eval $(call CORE,2))
 
-.PHONY: all clean install
+.PHONY: all clean install FORCE
 .DEFAULT_GOAL := all
 all: $(OUTDIR)/$(OUTPRE)1.out $(OUTDIR)/$(OUTPRE)2.out
 

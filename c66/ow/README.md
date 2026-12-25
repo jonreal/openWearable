@@ -51,11 +51,20 @@ To go back: restore each `/lib/firmware/j7-c66_N-fw.before-ow` link and reboot.
 ## Rebuild (x86-64 Linux host)
 
 ```sh
-make -C c66/ow PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04 CGT=/path/to/ti-cgt-c6000_8.3.7
+sh c66/ow/build-all.sh PSDK=/path/to/ti-processor-sdk-rtos-j721e-evm-11_02_02_04 CGT=/path/to/ti-cgt-c6000_8.3.7
 ```
 
-The build compiles `src/` and the SDK's `ipc_trace.c`, and links the SDK's prebuilt OSAL,
-FreeRTOS kernel, CSL and sciclient libraries for the C66x.
+builds the default image and the image of every app that has a `c66loop.c`, in a copy of the
+repository on the build host; `make -C c66/ow` builds the default image alone. The build
+compiles `src/` and the SDK's `ipc_trace.c`, and links the SDK's prebuilt OSAL, FreeRTOS
+kernel, CSL and sciclient libraries for the C66x. Copy the resulting `.out` files back and
+commit them.
+
+**Which sources is a core running?** Every image carries a fingerprint of the sources it was
+built from (`srchash.sh`: the framework, the linker scripts and the hooks file).
+`host/ow_c66_peek.py` prints the fingerprint each core reports, `sh c66/ow/srchash.sh [apps/<app>]`
+computes it from the tree, and the self-test fails when they differ, that is, when a
+committed image was not rebuilt after its sources changed.
 
 ## An app's own C66x code
 

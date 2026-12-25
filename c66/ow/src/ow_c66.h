@@ -49,6 +49,8 @@
 #define OW_C66_OK             0u
 #define OW_C66_ERR_SIZE       1u          /* n_ch, n_samp or n_sections out of range */
 
+#define OW_C66_SRC_HASH_LEN 20u          /* 16 hex digits, a terminator, padding */
+
 typedef struct {
   volatile uint32_t magic;                /* OW_C66_MAGIC once main() runs       */
   volatile uint32_t core;                 /* 1 or 2                              */
@@ -63,6 +65,7 @@ typedef struct {
   volatile int32_t  sci_init;             /* start-up: Sciclient_init() result   */
   volatile int32_t  irq_set;              /* start-up: tick-interrupt route request result */
   volatile char     app[OW_C66_APP_NAME_LEN];  /* C66AppName of the hooks built into this image */
+  volatile char     src[OW_C66_SRC_HASH_LEN];  /* fingerprint of the sources of this image (srchash.sh) */
 } ow_c66_status_t;
 
 #define OW_C66_NOT_REACHED  0x7FFFFFFF    /* value of the two results above until the call returns */

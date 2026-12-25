@@ -58,6 +58,12 @@ static void publish_status(void)          /* cache -> memory, where the A72 read
   CacheP_wb((const void*)st, sizeof(*st));
 }
 
+/* Fingerprint of the sources this image was built from; the Makefile passes it in. */
+#ifndef OW_SRC_HASH
+#define OW_SRC_HASH "unknown"
+#endif
+static const char build_sources[] = OW_SRC_HASH;
+
 void ow_c66_mark(uint32_t stage)
 {
   uint32_t i;
@@ -69,6 +75,9 @@ void ow_c66_mark(uint32_t stage)
   for (i = 0u; i < OW_C66_APP_NAME_LEN - 1u && C66AppName[i] != '\0'; ++i)
     st->app[i] = C66AppName[i];
   st->app[i] = '\0';
+  for (i = 0u; i < OW_C66_SRC_HASH_LEN - 1u && build_sources[i] != '\0'; ++i)
+    st->src[i] = build_sources[i];
+  st->src[i] = '\0';
   publish_status();
 }
 
