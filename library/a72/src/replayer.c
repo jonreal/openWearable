@@ -24,6 +24,7 @@
 
 // The replay ring sits above the parameter struct in the same page.
 _Static_assert(sizeof(param_mem_t) <= 0x800, "param_mem_t has grown into the replay ring (replay.h)");
+_Static_assert(sizeof(replay_mem_t) <= 0x800, "the replay ring no longer fits below the lookup table (replay.h)");
 
 #define FEED_PERIOD_US 500               // the ring holds REPLAY_RING frames of slack
 

@@ -32,7 +32,7 @@
 #define OW_C66_ENV_OFFSET     0xF000u     /* float envelope[ch]     C66x writes  */
 
 /* Limits of one request. */
-#define OW_C66_MAX_CH        8u
+#define OW_C66_MAX_CH        24u          /* 24 x 256 floats fill the input and output areas */
 #define OW_C66_MAX_SAMPLES   256u         /* per channel, per request            */
 #define OW_C66_MAX_SECTIONS  4u           /* biquad sections per channel         */
 

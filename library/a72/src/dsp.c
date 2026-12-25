@@ -69,6 +69,7 @@ static pru_mem_t*        g_mem = NULL;
 static pthread_t         g_thr;
 static volatile int      g_run = 0;
 static uint32_t          g_nch = 0;
+static uint32_t          g_block = 10;      // samples per block (DspBlock)
 static long g_trip_min = 0, g_trip_max = 0, g_trip_sum = 0, g_trip_n = 0;   // round-trip time, us
 
 // The mailbox is mapped as device memory: one aligned 32-bit access at a time.
@@ -200,7 +201,7 @@ static void* dsp_thread(void* arg) {
   uint32_t expect = 0;                                   // frame number that slot should carry
   int have_expect = 0;
   int said = 0;
-  uint32_t block = DspBlock(g_mem);                         // samples per block
+  uint32_t block = g_block;                                 // samples per block
   if (block < 1u) block = 1u;
   if (block > MB_MAX_SAMP) block = MB_MAX_SAMP;
 
@@ -281,6 +282,7 @@ int DspStart(pru_mem_t* pru_mem, int core, const char* app) {
 
   dsp_config_t cfg;
   memset(&cfg, 0, sizeof(cfg));
+  g_block = DspBlock(pru_mem);           // first: an app may read its parameters here for DspConfig
   DspConfig(&cfg);
   if (cfg.n_sections > DSP_MAX_SECTIONS) cfg.n_sections = DSP_MAX_SECTIONS;
   wr32(CFG_NSECT, cfg.n_sections);

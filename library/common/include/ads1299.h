@@ -85,6 +85,11 @@ uint8_t Ads1299Init(const ads1299_cfg_t* cfg);
 /* Write the settings. Call while stopped (after Init or Stop). */
 void Ads1299Configure(const ads1299_settings_t* set);
 
+/* Give one channel (0..7) its own gain and input, after Ads1299Configure and
+ * while stopped. For a board whose channels carry different kinds of signal,
+ * e.g. EMG at gain 24 next to a strain bridge at a lower gain. */
+void Ads1299ConfigureChannel(uint32_t channel, ads1299_gain_t gain, ads1299_mux_t mux);
+
 /* Start converting and put the device in continuous-read mode / stop again. */
 void Ads1299Start(void);
 void Ads1299Stop(void);

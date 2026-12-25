@@ -145,6 +145,13 @@ void Ads1299Configure(const ads1299_settings_t* set)
   Ads1299WriteReg(REG_MISC1, set->srb1 ? MISC1_SRB1 : 0u);
 }
 
+void Ads1299ConfigureChannel(uint32_t channel, ads1299_gain_t gain, ads1299_mux_t mux)
+{
+  if (channel < ADS1299_NCH)
+    Ads1299WriteReg((uint8_t)(REG_CH1SET + channel),
+                    (uint8_t)((((uint8_t)gain & 0x7u) << 4) | ((uint8_t)mux & 0x7u)));
+}
+
 void Ads1299Start(void)
 {
   gpioSet(s_cfg.start.base, s_cfg.start.bit);          /* conversions run      */

@@ -37,8 +37,8 @@
 // One writer per word: the A72 owns `head`, `n_ch` and `ended`; the core that
 // pops owns `tail` and `underruns`.
 
-#define REPLAY_MAX_CH      16u
-#define REPLAY_RING        32u            // frames; a power of two
+#define REPLAY_MAX_CH      28u
+#define REPLAY_RING        16u            // frames; a power of two (16 x 28 values fit the space)
 #define REPLAY_RAM_OFFSET  0xE800u        // from the start of the shared RAM (params are at 0xE000)
 
 typedef struct {
