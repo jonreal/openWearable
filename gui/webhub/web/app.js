@@ -59,12 +59,20 @@ function setup(msg) {
       return s;
     }));
 
+    // The plot is drawn on a canvas, which CSS cannot style: take the axis and
+    // grid colours from the page's CSS variables so the plots follow the theme.
+    const css = getComputedStyle(document.documentElement);
+    const axis = {
+      stroke: css.getPropertyValue("--muted").trim(),
+      grid:  { stroke: css.getPropertyValue("--grid").trim(), width: 1 },
+      ticks: { stroke: css.getPropertyValue("--grid").trim(), width: 1 },
+    };
     const opts = {
       width: body.clientWidth || 900,
       height: 190,
       scales: { x: { time: false } },
       series,
-      axes: [{}, { label: p.y || "" }],
+      axes: [{ ...axis }, { ...axis, label: p.y || "" }],
       cursor: { drag: { x: true, y: false } },
       legend: { live: true },
     };

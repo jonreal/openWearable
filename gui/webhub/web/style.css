@@ -6,14 +6,16 @@
   --border: #e2e2e6;
   --ok: #16a34a;
   --bad: #dc2626;
+  --grid: #e6e6ea;      /* plot grid lines */
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e0f13;
+    --bg: #000000;        /* true black: on an OLED phone the background pixels are off */
     --fg: #e6e6ea;
     --muted: #9aa0aa;
-    --panel-bg: #16181d;
-    --border: #262932;
+    --panel-bg: #000000;
+    --border: #2a2d36;
+    --grid: #1c1e25;
   }
 }
 

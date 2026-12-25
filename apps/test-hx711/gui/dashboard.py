@@ -1,0 +1,18 @@
+"""test-hx711 dashboard: the bridge reading, live.
+
+Field names are the ones in format.c. Run on the host, from the repository root:
+    python -m gui.webhub.server --app test-hx711
+and start the app on the board with  -u <host address>.
+
+hx_raw is the raw 24-bit reading in counts; it changes about ten times a second (the
+HX711's conversion rate), so the trace is a staircase. hx_count counts conversions.
+"""
+
+from gui.webhub import Dashboard, TimePanel
+
+
+def build():
+    d = Dashboard(title="test-hx711", x="frame")
+    d.add(TimePanel("Bridge reading", ["hx_raw"], y="counts", step=True))
+    d.add(TimePanel("Conversions", ["hx_count"]))
+    return d
