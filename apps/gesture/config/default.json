@@ -1,0 +1,6 @@
+{
+  "loop_rate_hz": 1000,
+  "r5f_every_n_ticks": 1,
+  "c66_block_samples": 25,
+  "emg_counts_to_units": 0.03125
+}

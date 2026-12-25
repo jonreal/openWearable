@@ -32,6 +32,7 @@
 #include "dsp.h"
 #include "config.h"
 #include "rt.h"
+#include "replayer.h"
 //#include "roshelper.h"
 
 volatile sig_atomic_t input_ready;
@@ -145,6 +146,7 @@ ui_flags_t UiInitFlags(void) {
   f.nn_io[0] = '\0';
   f.dsp_core = 0;    // C66x filter service off unless -p is given
   f.run_seconds = 0; // no run-time limit unless -t is given
+  f.replay[0] = '\0';
   f.app[0] = '\0';
   return f;
 }
@@ -168,6 +170,11 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
   // (C7x and C66x results): clear it, so a run never shows the previous run's values.
   for (size_t i = 0; i < sizeof(cpu_state_t) / sizeof(uint32_t); i++)
     ((volatile uint32_t*) uidata.cpu_state)[i] = 0u;
+  // The R5F clears its own block when its firmware starts, which is a moment after
+  // the loop is enabled: clear it here too, so the first ticks do not show the
+  // previous run's values.
+  for (size_t i = 0; i < sizeof(r5f_state_t) / sizeof(uint32_t); i++)
+    ((volatile uint32_t*) &pru_mem->s->r5f_state)[i] = 0u;
 
   // Set the use_dma flag in the log structure based on the nodma flag
   //if (uidata.log && uidata.flag.nodma) {
@@ -192,6 +199,13 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
     if (DspStart(pru_mem, uidata.flag.dsp_core, uidata.flag.app) != 0) {
       printf("C66x filter service init failed -- continuing without it.\n");
       uidata.flag.dsp_core = 0;
+    }
+  }
+
+  if (uidata.flag.replay[0] != '\0') {
+    if (ReplayStart(pru_mem, uidata.flag.replay) != 0) {
+      printf("Replay init failed.\n");
+      return -1;
     }
   }
 
@@ -409,6 +423,8 @@ int UiShouldExit(void) {
     return 1;
   if (uidata.pru_mem && uidata.pru_mem->s->fault.raised)
     return 1;
+  if (ReplayFinished())                  // -r: the recorded trial has been played to its end
+    return 1;
   if (run_deadline.tv_sec != 0) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -446,6 +462,9 @@ int UiCleanup(void) {
 
   if (uidata.flag.dsp_core)
     DspStop();
+
+  if (uidata.flag.replay[0] != '\0')
+    ReplayStop();
 
   if(fcntl(0, F_SETOWN, getpid()) == -1){
     printf("F_SETOWN error.\n");

@@ -36,6 +36,7 @@ typedef struct {
   int dsp_core;     // C66x core for the filter service (-p 1|2); 0 = off
   char app[64];     // app name (firmware suffix), to find the app's own C66x image
   int run_seconds;  // -t <seconds>: end the run by itself after this long; 0 = no limit
+  char replay[256]; // -r <file>: a recorded trial to play back as the sensor (replay.h); "" = off
 } ui_flags_t;
 
 typedef struct {

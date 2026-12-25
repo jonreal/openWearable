@@ -12,6 +12,8 @@
     trial.events_named("set")   # only the events of one kind
     trial.index_of(frame)       # row of a frame number (to place an event in the data)
 
+    owlog.write(path, fs_hz, {"emg1": [...], "label": [...]})   # make a log from data
+
 Run it as a program for a summary:   python3 utils/owlog.py datalog/my_trial
 
 A log is an ASCII header ('#' lines: '#fs_hz:', '#config:', '#fields:', '#record_bytes:',
@@ -120,6 +122,34 @@ def read(path):
         with open(path + ".events") as f:
             events = [json.loads(line) for line in f if line.strip()]
     return Trial(path, header, fields, types, columns, events)
+
+
+def write(path, fs_hz, columns, types=None, config=None):
+    """Write an openWearable log from data, e.g. to replay it on a board (-r <file>).
+
+    columns: {name: sequence of values}, all the same length, written in that order.
+    types:   {name: type}, from u8 i8 u16 i16 u32 i32 u64 i64 f32 f64 fix16; the default
+             is i32. A fix16 column is given as ordinary numbers and stored as Q16.16.
+    If there is no "frame" column, one counting from 0 is put first.
+    """
+    types = dict(types or {})
+    names = list(columns)
+    n = len(columns[names[0]])
+    if "frame" not in columns:
+        columns = dict({"frame": range(n)}, **columns)
+        names = ["frame"] + names
+        types["frame"] = "u32"
+    kinds = [types.get(name, "i32") for name in names]
+    packer = struct.Struct("<" + "".join(_STRUCT[k] for k in kinds))
+    conv = [(lambda v: int(round(v * 65536.0))) if k == "fix16" else (float if k in ("f32", "f64") else int)
+            for k in kinds]
+    header = ("#openWearable-log v1\n#fs_hz: %d\n#config: %s\n#fields: %s\n#record_bytes: %d\n#DATA\n"
+              % (fs_hz, json.dumps(config or {}), ",".join("%s:%s" % nk for nk in zip(names, kinds)), packer.size))
+    cols = [columns[name] for name in names]
+    with open(path, "wb") as f:
+        f.write(header.encode("ascii"))
+        for i in range(n):
+            f.write(packer.pack(*[c(col[i]) for c, col in zip(conv, cols)]))
 
 
 def summary(trial):

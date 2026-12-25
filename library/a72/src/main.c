@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
   int dspCore = 0;
   int runSeconds = 0;
   char logfile[256] = {0};
-  while((c = getopt(argc, argv, "vu:rc:l:dsn:i:p:t:o:")) != -1) {
+  while((c = getopt(argc, argv, "vu:r:c:l:dsn:i:p:t:o:")) != -1) {
     switch (c) {
       case 'v':
         uiflags.debug = 1;
@@ -106,6 +106,10 @@ int main(int argc, char **argv) {
       case 'o':
         snprintf(logfile, sizeof(logfile), "%s", optarg);
         printf("\nLogging the whole run to %s.\n\n", logfile);
+        break;
+      case 'r':
+        snprintf(uiflags.replay, sizeof(uiflags.replay), "%s", optarg);
+        printf("\nReplaying %s as the sensor.\n\n", uiflags.replay);
         break;
       case 'p':
         dspCore = atoi(optarg);
