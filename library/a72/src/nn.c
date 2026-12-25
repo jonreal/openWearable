@@ -15,6 +15,7 @@
 
 #include "nn.h"
 #include "rt.h"
+#include <semaphore.h>
 #include "nnloop.h"
 #include "fix16.h"
 #include <stdio.h>
@@ -105,6 +106,24 @@ static int nn_invoke(const float* in, float* out, long timeout_us) {
   return st;
 }
 
+// The thread infers every NN_PERIOD_US, or at once when the app calls NnKick()
+// because new input has arrived. Several kicks while one inference runs count as one.
+static sem_t g_kick;
+
+void NnKick(void) {
+  if (g_run)
+    sem_post(&g_kick);
+}
+
+static void nn_wait_for_kick(long period_us) {
+  struct timespec until;
+  clock_gettime(CLOCK_REALTIME, &until);
+  until.tv_nsec += period_us * 1000L;
+  if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+  sem_timedwait(&g_kick, &until);         // returns on a kick, the period, or a signal
+  while (sem_trywait(&g_kick) == 0) { }   // fold any further kicks into this one
+}
+
 static void* nn_thread(void* arg) {
   (void)arg;
   // Keep the control-side signals on the main thread (timer-driven logging,
@@ -143,7 +162,7 @@ static void* nn_thread(void* arg) {
       cd->nn.status = st;                 // host error -- hold last good y[]
       if (st == -2) break;                // shutting down
     }
-    usleep(NN_PERIOD_US);
+    nn_wait_for_kick(NN_PERIOD_US);       // sooner if the app has new input (NnKick)
   }
   return NULL;
 }
@@ -184,6 +203,7 @@ int NnStart(pru_mem_t* pru_mem, const char* net_path, const char* io_path) {
 
   NnInit();
 
+  sem_init(&g_kick, 0, 0);
   g_run = 1;
   if (pthread_create(&g_thr, NULL, nn_thread, NULL) != 0) {
     printf("NN: pthread_create failed\n");

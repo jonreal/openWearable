@@ -26,6 +26,7 @@
 
 #include "dsp.h"
 #include "dsploop.h"
+#include "nn.h"
 #include "fix16.h"
 #include <math.h>
 #include <pthread.h>
@@ -99,6 +100,7 @@ void DspPublish(pru_mem_t* mem, const dsp_result_t* r) {
       hist[hist_count % DSP_HISTORY][c] = r->env[c];
     hist_count++;
     pthread_mutex_unlock(&hist_lock);
+    NnKick();                            // new features: infer now, not at the next period
   }
 
   dsp_out_t* d = &mem->s->cpu_state.dsp;

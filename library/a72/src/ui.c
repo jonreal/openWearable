@@ -114,6 +114,10 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
   uidata.counter = 0;
   uidata.pru_mem = pru_mem;
   uidata.cpu_state = &pru_mem->s->cpu_state;
+  // The PRU clears its state ring at start but not this block, which the A72 writes
+  // (C7x and C66x results): clear it, so a run never shows the previous run's values.
+  for (size_t i = 0; i < sizeof(cpu_state_t) / sizeof(uint32_t); i++)
+    ((volatile uint32_t*) uidata.cpu_state)[i] = 0u;
 
   // Set the use_dma flag in the log structure based on the nodma flag
   //if (uidata.log && uidata.flag.nodma) {

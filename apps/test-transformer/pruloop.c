@@ -24,7 +24,10 @@ void Pru0Init(pru_mem_t* mem) {
 }
 
 void Pru0UpdateState(const pru_view_t* view, pru_io_t* io) {
-  io->s->pru0var++;
+  // io->s is this tick's slot in the state ring, so a running count is kept here
+  // and written into the slot (io->s->pru0var++ would count visits to one slot).
+  static uint32_t ticks = 0;
+  io->s->pru0var = ++ticks;
 }
 
 void Pru0UpdateControl(const pru_view_t* view, pru_io_t* io) {
@@ -42,7 +45,10 @@ void Pru1Init(pru_mem_t* mem) {
 }
 
 void Pru1UpdateState(const pru_view_t* view, pru_io_t* io) {
-  io->s->pru1var++;
+  // io->s is this tick's slot in the state ring, so a running count is kept here
+  // and written into the slot (io->s->pru1var++ would count visits to one slot).
+  static uint32_t ticks = 0;
+  io->s->pru1var = ++ticks;
 }
 
 void Pru1UpdateControl(const pru_view_t* view, pru_io_t* io) {

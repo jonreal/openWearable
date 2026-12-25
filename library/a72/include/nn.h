@@ -34,4 +34,8 @@ int  NnStart(pru_mem_t* pru_mem, const char* net_path, const char* io_path);
 // Stop the worker thread, call the app NnCleanup(), and release the mailbox.
 void NnStop(void);
 
+// Ask for an inference now instead of at the next period: call it when new input
+// for the model has arrived (e.g. from DspPublish). Safe when inference is off.
+void NnKick(void);
+
 #endif /* _NN_H_ */
