@@ -51,6 +51,11 @@ static void UiInputCallback(int sig) {
 
 static void UiTimerCallback(int sig) {
 
+  // Heartbeat: PRU0 stops the run if this stands still (mem_types.h). It is here,
+  // in the timer callback, so it follows the app itself: it keeps going while the
+  // menu waits for a key, and stops if the app dies, hangs or is paused.
+  uidata.pru_mem->s->arm_beat++;
+
   //DebugPinHigh();
 
   // always update circular buffer

@@ -87,6 +87,14 @@ int main(void) {
 
   uint32_t n = 0;
 
+  // Watchdog (mem_types.h): how many ticks a heartbeat may stand still.
+  uint32_t beat_budget = (mem.p->fs_hz * HEARTBEAT_TIMEOUT_MS) / 1000u;
+  if (beat_budget < 2u) beat_budget = 2u;
+  uint32_t arm_beat = mem.s->arm_beat, arm_quiet = 0;
+  uint32_t r5f_beat = mem.s->r5f_beat, r5f_quiet = 0, r5f_watch = 0;
+  mem.s->arm_gap = 0;
+  mem.s->r5f_gap = 0;
+
   // Control Loop
   while ((mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
 
@@ -100,6 +108,29 @@ int main(void) {
     mem.s->pru0_tick = n;                         // PRU1 starts its tick on this
     mem.s->state[counter.index].frame = counter.frame;
     io.s = &mem.s->state[counter.index];          // this tick's slot
+
+    // Watchdog: is the A72 app still alive? and the R5F, once the A72 says it is up?
+    if (mem.s->arm_beat != arm_beat) {
+      arm_beat = mem.s->arm_beat;
+      arm_quiet = 0;
+    } else if (++arm_quiet > beat_budget) {
+      ErrorRaise(ERR_ARM_TIMEOUT, arm_quiet);
+    }
+    if (arm_quiet > mem.s->arm_gap) mem.s->arm_gap = arm_quiet;
+    // (The R5F is watched from its first beat on: its Init hook, which may take
+    //  long to bring up a device, runs before its loop starts beating.)
+    if (!(mem.s->arm & ARM_R5F_UP)) {
+      r5f_beat = mem.s->r5f_beat;
+      r5f_quiet = 0;
+      r5f_watch = 0;
+    } else if (mem.s->r5f_beat != r5f_beat) {
+      r5f_beat = mem.s->r5f_beat;
+      r5f_quiet = 0;
+      r5f_watch = 1;
+    } else if (r5f_watch && ++r5f_quiet > beat_budget) {
+      ErrorRaise(ERR_R5F_TIMEOUT, r5f_quiet);
+    }
+    if (r5f_quiet > mem.s->r5f_gap) mem.s->r5f_gap = r5f_quiet;
 
     // Estimate
     Pru0UpdateState(&view, &io);

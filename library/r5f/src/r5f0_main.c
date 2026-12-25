@@ -48,6 +48,7 @@ int main(void) {
   int stopped = 0;
   for (;;) {
     if (R5fShutdownRequested()) R5fShutdownAckHalt();   // mailbox first -- always killable
+    sm->r5f_beat++;                                      // heartbeat: PRU0 watches it (mem_types.h)
     if (sm->fault.raised) {                              // fail-stop: clean up once, then idle
       if (!stopped) { R5f0Cleanup(); stopped = 1; }
       continue;

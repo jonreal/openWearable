@@ -64,7 +64,12 @@ does not need to be on time.
 
 Any real-time core that detects something wrong calls `ErrorRaise(code, context)`. Both
 PRU loops then stop, every core's `Cleanup` runs, and the app exits with status 2 after
-printing which core raised what. Two rules follow:
+printing which core raised what. The same happens if the Linux app itself stops being alive. The app and the R5F each keep
+a heartbeat that PRU0 checks every tick; if one stands still for 100 ms (the app crashed,
+was killed, or is paused in a debugger) PRU0 raises the fault. An app that died cannot
+report it, so the next app to start prints it.
+
+Two rules follow:
 
 - **`Cleanup` must leave hardware safe** (valves vented, motors off). It is what runs after a fault.
 - **No wait may be unbounded.** A loop that waits for a device must give up after a set

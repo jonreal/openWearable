@@ -30,6 +30,7 @@ int PruWriteFirmware(char* suffix);
 int PruRestart(void);
 int PruCleanup(void);
 void PruCtlReset(shared_mem_t* s);
+void PruReportLeftover(void);   // report a previous app that died without stopping its cores
 void PruArmSet(shared_mem_t* s, uint32_t mask);     // set / clear bits of the arm word;
 void PruArmClear(shared_mem_t* s, uint32_t mask);   // the only way the A72 writes it
 void PruSprintMalloc(const pru_mem_t* pru_mem, char* buff);

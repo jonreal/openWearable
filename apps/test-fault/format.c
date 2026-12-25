@@ -25,7 +25,7 @@ const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 const cfg_param_t ow_config[] = {
   { "loop_rate_hz",              CFG_U32,   offsetof(param_mem_t, fs_hz),        1, 1000, 10, 20000 },
   { "r5f_every_n_ticks",         CFG_U32,   offsetof(param_mem_t, r5f_decimate), 1, 10, 1, 10000 },
-  { "fault_mode",                CFG_U32,   offsetof(param_mem_t, fault_mode),   1, 0, 0, 4 },
+  { "fault_mode",                CFG_U32,   offsetof(param_mem_t, fault_mode),   1, 0, 0, 5 },
   { "fault_at_tick",             CFG_U32,   offsetof(param_mem_t, fault_frame),  1, 2000, 0, 4294967295 },
 };
 const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

@@ -38,6 +38,8 @@ typedef enum {
   ERR_ENC_TIMEOUT,
   ERR_PRU_PEER_TIMEOUT,
   ERR_APP,                // raised by an app hook; context is the app's own
+  ERR_ARM_TIMEOUT,        // the A72 app's heartbeat stopped (app dead, hung or paused); context = ticks waited
+  ERR_R5F_TIMEOUT,        // the R5F's heartbeat stopped; context = ticks waited
 } error_code_t;
 
 // Single latched fault record (fail-stop: the first fault wins). Lives in

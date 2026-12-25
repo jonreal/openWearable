@@ -35,6 +35,12 @@ volatile sig_atomic_t doneFlag;
 
 
 // ---------------------------------------------------------------------------
+// Name of the core recorded in a fault.
+static const char* CoreName(unsigned core) {
+  static const char* const name[] = { "PRU0", "PRU1", "A72", "R5F" };
+  return core < 4 ? name[core] : "?";
+}
+
 int main(int argc, char **argv) {
   doneFlag = 0;
   char buff[65536] = {0,};
@@ -107,6 +113,8 @@ int main(int argc, char **argv) {
         break;
     }
   }
+
+  PruReportLeftover();   // before the cores are restarted: did the last app die?
 
   if(PruInit(FWSUFFIX) != 0) {
     printf("PruInit() failed.");
@@ -194,7 +202,10 @@ int main(int argc, char **argv) {
 
   PruEnable(1, pru_mem.s);
   UiStartRunClock();
-  R5fInit(FWSUFFIX);   // PRU ticking -> ICSSG clocked; stop park + load control fw
+  // PRU ticking -> ICSSG clocked; stop park + load control fw. Once it runs, PRU0
+  // watches its heartbeat.
+  if (R5fInit(FWSUFFIX) == 0)
+    PruArmSet(pru_mem.s, ARM_R5F_UP);
 
   if (uiflags.debug) {
     circbuff_t* cb = LogNewCircBuff();
@@ -210,31 +221,31 @@ int main(int argc, char **argv) {
   // a fault raised by a real-time core (which has already stopped both PRUs).
   CmdCleanup();   // no more commands (they write to the event log); disarms
   if (pru_mem.s->fault.raised) {
-    static const char* const raised_by[] = { "PRU0", "PRU1", "A72", "R5F" };
-    unsigned by = pru_mem.s->fault.core;
     char detail[160];
     snprintf(detail, sizeof(detail), "\"code\": %u, \"core\": \"%s\", \"context\": %u, \"fault_frame\": %u",
-             (unsigned) pru_mem.s->fault.code, by < 4 ? raised_by[by] : "?",
+             (unsigned) pru_mem.s->fault.code, CoreName(pru_mem.s->fault.core),
              (unsigned) pru_mem.s->fault.context, (unsigned) pru_mem.s->fault.frame);
     UiLogEvent("fault", detail);
   }
   if (UiLogging())
     UiStopAndSaveLog();
+  PruArmClear(pru_mem.s, ARM_R5F_UP);   // the R5F is about to stop on purpose: not a fault
   R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
   PruEnable(0, pru_mem.s);
   PruRestart();
 
   int faulted = pru_mem.s->fault.raised;
   if (faulted) {
-    static const char* const core_name[] = { "PRU0", "PRU1", "A72", "R5F" };
-    unsigned core = pru_mem.s->fault.core;
     fprintf(stderr,
             "\n[FAULT] run stopped: code=%u core=%s context=0x%06x frame=%u\n",
             (unsigned) pru_mem.s->fault.code,
-            core < 4 ? core_name[core] : "?",
+            CoreName(pru_mem.s->fault.core),
             (unsigned) pru_mem.s->fault.context,
             (unsigned) pru_mem.s->fault.frame);
   }
+  printf("Heartbeats: longest gap %u ms (A72), %u ms (R5F); a gap over %u ms stops the run.\n",
+         (unsigned) (pru_mem.s->arm_gap * 1000u / pru_mem.p->fs_hz),
+         (unsigned) (pru_mem.s->r5f_gap * 1000u / pru_mem.p->fs_hz), (unsigned) HEARTBEAT_TIMEOUT_MS);
   UiPublishStatus(0);   // tell a listening host the run has ended, and why
   UiCleanup();
   return faulted ? 2 : 0;

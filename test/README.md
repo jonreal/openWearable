@@ -20,6 +20,7 @@ be using the board while it runs. No actuators are driven.
 | `c7x` | the tiny MLP on the C7x matches its float reference |
 | `rate` | the PRU control loop runs at the rate it is asked for, and the cores stop when the app ends |
 | `faults` | each fault injected by `apps/test-fault` stops the run with the right code and core |
+| `watchdog` | the run stops with fault 8 when the Linux app is paused, and when it is killed the next start reports that fault |
 | `config` | a JSON config file sets a parameter by name (the loop runs at the rate it asks for); a wrong name, an out-of-range value and malformed JSON each stop the app |
 | `chain` | `apps/template` with `-n -i -p`: PRU samples become C66x envelopes become C7x outputs, none dropped |
 | `perapp` | `apps/test-dsp` gets its own C66x image when it starts |

@@ -17,7 +17,7 @@ Checks:  build   library and every app build
          chain   template: PRU samples -> C66x envelopes -> C7x model, no samples dropped
          perapp  an app's own C66x image is loaded when the app starts (apps/test-dsp)
 """
-import glob, json, os, re, subprocess, sys, time
+import glob, json, os, re, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "apps", "bin")
@@ -135,15 +135,15 @@ def check_rate():
 
 def check_faults():
     # mode -> (error code, core) expected in the [FAULT] line; see apps/test-fault/README.md
-    expect = {1: (7, "PRU1"), 2: (6, "PRU0"), 3: (6, "PRU1"), 4: (7, "R5F")}
+    expect = {1: (7, "PRU1"), 2: (6, "PRU0"), 3: (6, "PRU1"), 4: (7, "R5F"), 5: (9, "PRU0")}
     bad = []
     for mode, (code, core) in expect.items():
         rc, out, err = sh([os.path.join(BIN, "test-fault"), "-t", "8"], env={"OW_FAULT": str(mode)})
         m = re.search(r"\[FAULT\] run stopped: code=(\d+) core=(\w+)", err)
         if not (rc == 2 and m and int(m.group(1)) == code and m.group(2) == core and cores_stopped()):
             bad.append("mode %d: status %d, %s" % (mode, rc, m.group(0) if m else "no [FAULT] line"))
-    report("faults", not bad, "4 injected faults reported with the right code and core; PRUs offline after each"
-           if not bad else "; ".join(bad))
+    report("faults", not bad, "%d injected faults reported with the right code and core; PRUs offline after each"
+           % len(expect) if not bad else "; ".join(bad))
 
 
 def check_chain():
@@ -177,6 +177,43 @@ def check_perapp():
     ok = named and mav and drops == 0
     report("perapp", ok, 'core 2 %s, 100 Hz envelope %.3f (its own hooks give 0.64, the default 0.71), dropped %d'
            % ("runs test-dsp's image" if named else "did NOT report test-dsp's image", env[3], drops))
+
+
+def check_watchdog():
+    # The real-time cores must stop when the Linux app stops being alive: PRU0 raises fault 8
+    # when the app's heartbeat stands still for 100 ms.
+    app = os.path.join(BIN, "test-fault")
+    def start():
+        p = subprocess.Popen([app, "-t", "30"], cwd=ROOT, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        time.sleep(5.0)                               # cores started and ticking
+        return p
+    # 1. the app is paused: when it is let go again it must find the fault and end with status 2
+    p = start()
+    p.send_signal(signal.SIGSTOP)
+    time.sleep(0.5)
+    p.send_signal(signal.SIGCONT)
+    try:
+        out, err = p.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, err = p.communicate()
+    m = re.search(r"\[FAULT\] run stopped: code=(\d+) core=(\w+)", err)
+    paused = p.returncode == 2 and m is not None and (int(m.group(1)), m.group(2)) == (8, "PRU0") and cores_stopped()
+    # 2. the app is killed outright: nobody reports the fault, so the next start must
+    p = start()
+    p.kill()
+    p.communicate()
+    time.sleep(0.5)
+    rc, out, err = sh([app, "-t", "2"])
+    m = re.search(r"previous run ended with a fault: code=(\d+) core=(\w+)", out)
+    killed = rc == 0 and m is not None and (int(m.group(1)), m.group(2)) == (8, "PRU0") and cores_stopped()
+    gap = re.search(r"longest gap (\d+) ms \(A72\), (\d+) ms \(R5F\)", out)
+    report("watchdog", paused and killed,
+           "paused app: %s; killed app: %s; a healthy 2 s run saw gaps of %s ms (A72) and %s ms (R5F), limit 100"
+           % ("run stopped with fault 8 from PRU0" if paused else "NOT stopped (status %s)" % p.returncode,
+              "next start reported fault 8 from PRU0" if killed else "NOT reported",
+              gap.group(1) if gap else "?", gap.group(2) if gap else "?"))
 
 
 def check_config():
@@ -315,7 +352,7 @@ def check_latency():
 
 
 CHECKS = [("build", check_build), ("c66", check_c66), ("c7x", check_c7x), ("rate", check_rate),
-          ("faults", check_faults), ("config", check_config), ("chain", check_chain), ("perapp", check_perapp),
+          ("faults", check_faults), ("watchdog", check_watchdog), ("config", check_config), ("chain", check_chain), ("perapp", check_perapp),
           ("telemetry", check_telemetry), ("latency", check_latency)]
 
 

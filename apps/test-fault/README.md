@@ -17,5 +17,6 @@ OW_FAULT=<mode> apps/bin/test-fault -t 5      # -t: end by itself after 5 s if n
 | 2 | PRU1 hook never returns | code 6 (peer timeout), core PRU0 |
 | 3 | PRU0 hook never returns | code 6 (peer timeout), core PRU1 |
 | 4 | R5F hook calls `ErrorRaise(ERR_APP, 0xF004)` | code 7, core R5F, context 0x00f004 |
+| 5 | R5F hook never returns | code 9 (R5F heartbeat lost), core PRU0 |
 
 Fault codes are `error_code_t` in `library/common/include/error.h`.

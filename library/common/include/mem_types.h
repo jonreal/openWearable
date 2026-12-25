@@ -37,7 +37,15 @@
 enum arm_bit {            // written only by the A72
   ARM_RUN   = 1u << 0,    // enable the control loop
   ARM_ARMED = 1u << 1,    // command channel: changes accepted only while set
+  ARM_R5F_UP = 1u << 2,   // the R5F control firmware is running: PRU0 watches its heartbeat
 };
+
+// Watchdog. The A72 app and the R5F each count up a heartbeat word while they
+// are alive. PRU0 looks at both every tick and raises a fault if one stands
+// still for longer than this, so a dead, hung or paused Linux app (or a hung
+// R5F) stops the run through every core's Cleanup instead of leaving the
+// outputs as they were.
+#define HEARTBEAT_TIMEOUT_MS  100u
 enum pru_bit {            // written only by the owning PRU (pru0 / pru1)
   PRU_READY = 1u << 0,    // driver + app init complete
   PRU_FAULT = 1u << 1,    // reserved; fault today via shared_mem_t.fault
@@ -57,6 +65,10 @@ typedef struct {
   volatile uint32_t pru0_tick; // PRU0-owned: tick n has started (PRU0 owns the timer)
   volatile uint32_t pru0_seq;  // PRU0-owned: state update of tick n is done
   volatile uint32_t pru1_seq;  // PRU1-owned: control update of tick n is done
+  volatile uint32_t arm_beat;  // A72-owned : heartbeat, counts up while the app is alive
+  volatile uint32_t r5f_beat;  // R5F-owned : heartbeat, counts up every pass of its loop
+  volatile uint32_t arm_gap;   // PRU0-owned: longest time arm_beat stood still this run (ticks)
+  volatile uint32_t r5f_gap;   // PRU0-owned: the same for r5f_beat
 } shared_mem_t;
 
 // Lookuptable

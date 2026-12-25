@@ -320,10 +320,48 @@ void PruArmClear(shared_mem_t* s, uint32_t mask) {
   arm_publish(s);
 }
 
+// ---------------------------------------------------------------------------
+// An app that exits normally stops its PRUs. If they are still listed as running
+// when the next app starts, the previous one died (crash, kill, power to Linux
+// only...). Nobody was left to report why the run ended, so read the fault
+// record it left in shared memory and print it, before the restart clears it.
+// With the watchdog this is normally "the A72 heartbeat stopped".
+// ---------------------------------------------------------------------------
+void PruReportLeftover(void) {
+  char path[256], buf[32] = {0};
+  snprintf(path, sizeof(path), "%s/state", rp_pru0);
+  int fd = open(path, O_RDONLY);
+  if (fd == -1)
+    return;
+  ssize_t n = read(fd, buf, sizeof(buf) - 1);
+  close(fd);
+  if (n <= 0 || strncmp(buf, "running", 7) != 0)
+    return;                               // stopped normally: nothing to report
+
+  fd = open("/dev/mem", O_RDONLY | O_SYNC);
+  if (fd == -1)
+    return;
+  const shared_mem_t* s = mmap(NULL, 0x10000, PROT_READ, MAP_SHARED, fd, (off_t) global_sharedram_base);
+  close(fd);
+  if (s == MAP_FAILED)
+    return;
+  static const char* const core_name[] = { "PRU0", "PRU1", "A72", "R5F" };
+  unsigned core = s->fault.core;
+  if (s->fault.raised)
+    printf("\nNote: the previous app did not shut down; its cores were still loaded.\n"
+           "The previous run ended with a fault: code=%u core=%s context=0x%06x frame=%u\n\n",
+           (unsigned) s->fault.code, core < 4 ? core_name[core] : "?",
+           (unsigned) s->fault.context, (unsigned) s->fault.frame);
+  else
+    printf("\nNote: the previous app did not shut down; its cores were still loaded, with no fault recorded.\n\n");
+  munmap((void*) s, 0x10000);
+}
+
 void PruCtlReset(shared_mem_t* s) {
   __atomic_store_n(&arm_copy, 0, __ATOMIC_SEQ_CST);
   s->arm = 0; s->pru0 = 0; s->pru1 = 0;
   s->pru0_tick = 0; s->pru0_seq = 0; s->pru1_seq = 0;
+  s->arm_beat = 0;
 }
 
 // ---------------------------------------------------------------------------

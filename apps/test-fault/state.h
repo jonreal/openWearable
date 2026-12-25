@@ -58,6 +58,7 @@ typedef struct {
 #define FAULT_STALL_PRU1  2u   // PRU1 hook never returns: PRU0 must report a peer timeout
 #define FAULT_STALL_PRU0  3u   // PRU0 hook never returns: PRU1 must report a peer timeout
 #define FAULT_RAISE_R5F   4u   // R5F hook calls ErrorRaise(ERR_APP, ...)
+#define FAULT_STALL_R5F   5u   // R5F hook never returns: PRU0 must report the R5F's heartbeat lost
 
 
 // -- Shared Memory layout -- must match .cmd files
