@@ -36,6 +36,7 @@ Each app is assembled from a few per-core hook files (`pruloop.c`, `cpuloop.c`,
 region guarded by flow-control bits; each runs an `Init / Update / Cleanup` lifecycle, and
 the Linux side loads the real-time firmware via remoteproc. Full detail:
 
+- **[docs/WRITING-AN-APP.md](docs/WRITING-AN-APP.md)** — how an app is put together (AI-64).
 - **[library/README.md](library/README.md)** — the per-core library layout.
 - **[apps/template/README.md](apps/template/README.md)** — the model app; `apps/app.mk` holds the build rules.
 - **[tidl/ow/README.md](tidl/ow/README.md)** — C7x firmware and models (neural-network inference).

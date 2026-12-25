@@ -7,6 +7,7 @@ only `<placeholders>` and pinned versions.
 | Doc | What it covers |
 |---|---|
 | **[SETUP.md](SETUP.md)** | Board bring-up for both targets — flash → ssh → toolchains → device tree → build & run. Start here. |
+| **[WRITING-AN-APP.md](WRITING-AN-APP.md)** | BeagleBone AI-64: how an app is put together — the per-core hooks, shared state, settings and config files, logging and the event log, the C66x and C7x paths, and the web console. Read this after the board is up. |
 | **[C7X-TIDL.md](C7X-TIDL.md)** | BeagleBone AI-64 only: the full C7x + MMA deep-learning path — A72 runtime libs, the vision_apps firmware fleet, model-artifact compile, and the on-device resnet18 proof. |
 
 Related, also tracked in this repo:
