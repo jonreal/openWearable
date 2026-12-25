@@ -201,7 +201,7 @@ int LogNewFile(log_t* log, char* file) {
   PruSprintMalloc(log->pru_mem, tmp);          // informational #comment lines
   len += sprintf(hdr + len, "%s", tmp);
 
-  len += sprintf(hdr + len, "#config: ");       // the parameters in use, as JSON
+  len += sprintf(hdr + len, "\n#config: ");     // the parameters in use, as JSON (own line)
   len += ConfigSprintJson(log->pru_mem->p, hdr + len, 1024);
   len += sprintf(hdr + len, "\n");
 
