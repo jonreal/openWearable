@@ -51,7 +51,9 @@ int UiLoop(const pru_mem_t* pru_mem) {
           fflush(stdout);
           UiPollForUserInput();
           scanf(" %f", &input_float);
-          pru_mem->p->Pd = fix16_from_float(input_float);
+          // through the parameter table: range-checked, and recorded in the event log
+          if (UiSetParam("muscle_pressure_setpoint", input_float) != 0)
+            printf("\t\tRefused: outside the range in format.c.\n");
           UiPrintMenu(pru_mem);
           break;
         }

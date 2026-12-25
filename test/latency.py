@@ -26,32 +26,19 @@ import json
 import os
 import re
 import resource
-import struct
 import subprocess
 import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FMT = {"u8": "B", "i8": "b", "u16": "H", "i16": "h", "u32": "I", "i32": "i",
-       "u64": "Q", "i64": "q", "f32": "f", "f64": "d", "fix16": "i"}
+sys.path.insert(0, os.path.join(ROOT, "utils"))
+import owlog                                  # the log reader (utils/owlog.py)
 
 
 def read_log(path):
-    """Return (fs_hz, {field: [values]}) from an openWearable binary log."""
-    raw = open(path, "rb").read()
-    cut = raw.index(b"#DATA\n")
-    header, data = raw[:cut].decode("ascii", "replace"), raw[cut + 6:]
-    fields = [f.split(":") for f in re.search(r"#fields:\s*(\S+)", header).group(1).split(",")]
-    size = int(re.search(r"#record_bytes:\s*(\d+)", header).group(1))
-    fs = re.search(r"#fs_hz:\s*(\d+)", header)
-    rec = struct.Struct("<" + "".join(FMT[t] for _, t in fields))
-    if rec.size != size:
-        sys.exit("log header says %d bytes per record, fields add up to %d" % (size, rec.size))
-    cols = {name: [] for name, _ in fields}
-    for off in range(0, len(data) - size + 1, size):
-        for (name, _), v in zip(fields, rec.unpack_from(data, off)):
-            cols[name].append(v)
-    return (int(fs.group(1)) if fs else 1000), cols
+    """Return (fs_hz, {field: values}) from an openWearable binary log."""
+    trial = owlog.read(path)
+    return (trial.fs_hz or 1000), {f: trial[f] for f in trial.fields}
 
 
 def summary(ticks, fs):

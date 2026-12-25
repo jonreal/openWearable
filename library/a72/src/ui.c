@@ -30,6 +30,7 @@
 #include "format.h"
 #include "nn.h"
 #include "dsp.h"
+#include "config.h"
 //#include "roshelper.h"
 
 volatile sig_atomic_t input_ready;
@@ -241,6 +242,14 @@ void UiPublishStatus(int running) {
 void UiLogEvent(const char* event, const char* detail) {
   if (uidata.log != NULL)
     LogEvent(uidata.log, event, detail);
+}
+
+int UiSetParam(const char* name, double value) {
+  char detail[160];
+  int rc = ConfigSet(uidata.pru_mem->p, name, 0, value);
+  snprintf(detail, sizeof(detail), "\"name\": \"%s\", \"value\": %.7g, \"from\": \"menu\"", name, value);
+  UiLogEvent(rc == 0 ? "set" : "refused", detail);
+  return rc;
 }
 
 // Start a log from the host (command "record_start <trial>"): datalog/<trial>,

@@ -81,7 +81,7 @@ static void* CmdRxLoop(void* arg) {
       UiLogEvent(value != 0.0f ? "arm" : "disarm", NULL);
     } else {
       char detail[160];
-      snprintf(detail, sizeof(detail), "\"name\": \"%s\", \"value\": %.9g", name, value);
+      snprintf(detail, sizeof(detail), "\"name\": \"%s\", \"value\": %.7g", name, value);
       if (!(g_pm->s->arm & ARM_ARMED))       // no other change unless armed
         UiLogEvent("ignored", detail);
       else

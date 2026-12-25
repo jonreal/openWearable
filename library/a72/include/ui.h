@@ -73,6 +73,11 @@ int UiLogging(void);
 void UiPublishStatus(int running);     // one STATUS frame to the host (with -u)
 int UiRecordStart(const char* trial);  // start / stop a log on the host's request
 void UiRecordStop(void);
-void UiLogEvent(const char* event, const char* detail);   // LogEvent on the current log, if any
+void UiLogEvent(const char* event, const char* detail);
+
+// Change one of the app's parameters (a name from its ow_config[] table) from the
+// app's own menu. The value gets the table's range check, and the change goes into
+// the event log like one sent from the host. Returns 0, or -1 if it was refused.
+int UiSetParam(const char* name, double value);   // LogEvent on the current log, if any
 
 #endif /* _TUI_H_ */
