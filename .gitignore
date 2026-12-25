@@ -25,3 +25,7 @@ notes/
 # tidl/vision-apps/ ; the multi-GB TI source checkouts and build outputs are not.
 tidl/vision-apps/src/
 tidl/vision-apps/out/
+
+# Recordings and Python caches
+datalog/
+__pycache__/
