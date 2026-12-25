@@ -208,9 +208,18 @@ int main(int argc, char **argv) {
 
   // Every way out ends here: the menu's exit, Ctrl-C / SIGTERM, the -t limit, or
   // a fault raised by a real-time core (which has already stopped both PRUs).
+  CmdCleanup();   // no more commands (they write to the event log); disarms
+  if (pru_mem.s->fault.raised) {
+    static const char* const raised_by[] = { "PRU0", "PRU1", "A72", "R5F" };
+    unsigned by = pru_mem.s->fault.core;
+    char detail[160];
+    snprintf(detail, sizeof(detail), "\"code\": %u, \"core\": \"%s\", \"context\": %u, \"fault_frame\": %u",
+             (unsigned) pru_mem.s->fault.code, by < 4 ? raised_by[by] : "?",
+             (unsigned) pru_mem.s->fault.context, (unsigned) pru_mem.s->fault.frame);
+    UiLogEvent("fault", detail);
+  }
   if (UiLogging())
     UiStopAndSaveLog();
-  CmdCleanup();   // no more commands; disarms
   R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
   PruEnable(0, pru_mem.s);
   PruRestart();

@@ -48,6 +48,7 @@ typedef struct {
 typedef struct{
   int fd;
   char file[600];              // the file being written ("" when none)
+  int events_fd;               // its event log, <file>.events (-1 when none)
   circbuff_t* cbuff;
   char write_buff[WRITE_BUFF_LEN];   // producer packs records here, then pushes
   const pru_mem_t* pru_mem;
@@ -73,6 +74,18 @@ log_t* LogInit(const pru_mem_t* pru_mem);
 int LogNewFile(log_t* log, char* file);
 void LogWriteStateToFile(log_t* log);
 int LogSaveFile(log_t* log);
+
+// The event log. Every data log has a companion text file, <file>.events, with one
+// JSON object per line for things that happen at a moment instead of every tick: the
+// start (with all parameter values), a parameter changed from the host, arm and
+// disarm, a fault, the stop. Each line carries `frame`, the PRU frame counter that is
+// also the first column of the data log, so the two files line up; the frame is read
+// by the A72 when the event happens and is good to a tick or two.
+//
+// LogEvent adds a line: `event` is its kind, `detail` further JSON members such as
+//   "name": "setpoint", "value": 0.5      (NULL for none).
+// It does nothing when no log is being written. Safe from any thread.
+void LogEvent(log_t* log, const char* event, const char* detail);
 void LogCleanup(log_t* log);
 
 #endif /* _LOG_ */

@@ -73,5 +73,6 @@ int UiLogging(void);
 void UiPublishStatus(int running);     // one STATUS frame to the host (with -u)
 int UiRecordStart(const char* trial);  // start / stop a log on the host's request
 void UiRecordStop(void);
+void UiLogEvent(const char* event, const char* detail);   // LogEvent on the current log, if any
 
 #endif /* _TUI_H_ */

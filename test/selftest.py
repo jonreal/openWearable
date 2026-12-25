@@ -17,7 +17,7 @@ Checks:  build   library and every app build
          chain   template: PRU samples -> C66x envelopes -> C7x model, no samples dropped
          perapp  an app's own C66x image is loaded when the app starts (apps/test-dsp)
 """
-import glob, os, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "apps", "bin")
@@ -276,16 +276,28 @@ def check_telemetry():
     stopped = st_at(5.5).get("logging") == "0"
     ended = bool(status) and status[-1][1].get("running") == "0"
     size = os.path.getsize(log_file) if recording and os.path.exists(log_file) else 0
+    # its event log: one JSON line per event, stamped with the PRU frame, in the order things happened
+    events = []
+    if size and os.path.exists(log_file + ".events"):
+        events = [json.loads(l) for l in open(log_file + ".events")]
+        os.remove(log_file + ".events")
+    kinds = [(e["event"], e.get("value")) for e in events]
+    frames = [e["frame"] for e in events]
+    logged = (kinds == [("start", None), ("arm", None), ("set", 0.5), ("refused", 5.0), ("stop", None)]
+              and "loop_rate_hz" in events[0].get("config", {}) and frames == sorted(frames)
+              and 2500 <= frames[-1] - frames[0] <= 3500)                 # recorded from 1.5 s to 4.5 s
     if size:
         os.remove(log_file)
     recorded = recording and stopped and size > 2000 * (rec.size if rec else 1)   # 3 s at 1 kHz, at least 2 s kept
+    recorded = recorded and logged
     ok = (app.returncode == 0 and ignored and applied and refused and disarmed and lost == 0
           and 150 <= rate <= 250 and recorded and ended and cores_stopped())
     report("telemetry", ok, "%d frames at %.0f per second, %d lost; disarmed command %s, armed command %s, "
-           "out-of-range value %s, disarm %s; remote recording %s (%d kB); end of run %s"
+           "out-of-range value %s, disarm %s; remote recording %s (%d kB, event log %s); end of run %s"
            % (len(rows), rate, lost, "ignored" if ignored else "NOT ignored", "applied" if applied else "NOT applied",
               "refused" if refused else "NOT refused", "seen" if disarmed else "NOT seen",
-              "started and stopped" if recorded else "FAILED", size // 1024, "reported" if ended else "NOT reported")
+              "started and stopped" if recorded else "FAILED", size // 1024,
+              "correct" if logged else "WRONG: %s" % kinds, "reported" if ended else "NOT reported")
            if rows else "no telemetry frames received (app status %s): %s" % (app.returncode, (err or "")[-160:]))
 
 

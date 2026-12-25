@@ -127,6 +127,7 @@ log_t* LogInit(const pru_mem_t* pru_mem) {
   log_t* log = malloc(sizeof(log_t));
   log->pru_mem = pru_mem;
   log->fd = -1;
+  log->events_fd = -1;
   log->cbuff = LogNewCircBuff();
   memset(log->write_buff, 0, WRITE_BUFF_LEN);
 
@@ -183,6 +184,16 @@ int LogNewFile(log_t* log, char* file) {
     return -1;
   }
   snprintf(log->file, sizeof(log->file), "%s", actual);
+
+  // The companion event log; its first line holds every parameter's starting value.
+  char events[640];
+  snprintf(events, sizeof(events), "%s.events", actual);
+  log->events_fd = open(events, O_WRONLY | O_CREAT | O_EXCL | O_APPEND, 0666);
+  if (log->events_fd < 0)
+    printf("Warning: no event log (%s)\n", events);
+  char start[1100] = "\"config\": ";
+  ConfigSprintJson(log->pru_mem->p, start + strlen(start), 1024);
+  LogEvent(log, "start", start);
 
   // ASCII header (written directly, before the writer thread starts): magic,
   // metadata, schema, then a "#DATA" sentinel. Raw binary records follow.
@@ -287,6 +298,25 @@ void LogWriteStateToFile(log_t* log) {
 // Stop logging: tell the writer to drain + exit, then close the file.
 // By the time this is called the producer (timer callback) has stopped pushing
 // (UiStopAndSaveLog clears the logging flag first), so no records race in.
+// One line in the event log: {"frame": N, "time_s": T, "event": "...", <detail>}.
+// A single write() of the whole line, on a file opened O_APPEND, so lines from
+// different threads never interleave.
+void LogEvent(log_t* log, const char* event, const char* detail) {
+  int fd = log->events_fd;
+  if (fd < 0)
+    return;
+  const shared_mem_t* s = log->pru_mem->s;
+  uint32_t frame = s->state[s->cbuff_index % STATE_BUFF_LEN].frame;   // newest completed tick
+  struct timespec now;
+  clock_gettime(CLOCK_REALTIME, &now);
+  char line[1300];
+  int n = snprintf(line, sizeof(line), "{\"frame\": %u, \"time_s\": %lld.%03ld, \"event\": \"%s\"%s%s}\n",
+                   (unsigned) frame, (long long) now.tv_sec, now.tv_nsec / 1000000L, event,
+                   detail ? ", " : "", detail ? detail : "");
+  if (n > 0 && n < (int) sizeof(line) && write(fd, line, (size_t) n) != n)
+    printf("Warning: short write to the event log\n");
+}
+
 int LogSaveFile(log_t* log) {
   if (log->fd < 0)
     return 0;
@@ -298,6 +328,14 @@ int LogSaveFile(log_t* log) {
   fsync(log->fd);
   close(log->fd);
   log->fd = -1;
+
+  LogEvent(log, "stop", NULL);
+  if (log->events_fd >= 0) {
+    int fd = log->events_fd;
+    log->events_fd = -1;                  // no more events before the file is closed
+    fsync(fd);
+    close(fd);
+  }
 
   if (log->dropped)
     printf("Log closed: %llu records dropped (disk could not keep up)\n",

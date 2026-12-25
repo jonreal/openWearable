@@ -39,7 +39,9 @@ the field names from that app's `format.c` schema. See `apps/template/gui/dashbo
 
 - **Record.** Type a trial name and press RECORD: the board starts a log in `datalog/<trial>`
   (relative to where the app was started) and STOP ends it. No name gives `trial_<date>_<time>`;
-  an existing file is never overwritten. Recording does not need the console armed. The button
+  an existing file is never overwritten. Beside it the board writes `<trial>.events`, one JSON
+  line per event (start with all settings, each command and whether it was applied, arm,
+  disarm, a fault, stop), each stamped with the PRU frame number of the data log. Recording does not need the console armed. The button
   shows what the board reports, not what was last pressed.
 - **Read-outs.** A dashboard may declare `Readout(label, field, digits)`: the newest value of a
   field shown as a number, for things better read than plotted (a counter that should stay 0).

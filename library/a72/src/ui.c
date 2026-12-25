@@ -229,12 +229,18 @@ void UiPublishStatus(int running) {
   unsigned core = s->fault.core;
   char text[700];
   snprintf(text, sizeof(text),
-           "app=%s running=%d armed=%d logging=%d file=%s fault=%d code=%u core=%s context=0x%06x frame=%u",
+           "app=%s running=%d armed=%d logging=%d file=%.400s fault=%d code=%u core=%s context=0x%06x frame=%u",
            uidata.flag.app, running, (s->arm & ARM_ARMED) ? 1 : 0, uidata.flag.logging,
            uidata.flag.logging ? uidata.log->file : "-",
            s->fault.raised ? 1 : 0, (unsigned) s->fault.code, core < 4 ? core_name[core] : "?",
            (unsigned) s->fault.context, (unsigned) s->fault.frame);
   UdpPublishStatus(uidata.udp, text);
+}
+
+// A line in the current log's event file (log.h); nothing if no log is being written.
+void UiLogEvent(const char* event, const char* detail) {
+  if (uidata.log != NULL)
+    LogEvent(uidata.log, event, detail);
 }
 
 // Start a log from the host (command "record_start <trial>"): datalog/<trial>,

@@ -17,6 +17,7 @@
 #include "config.h"
 #include "pru.h"
 #include "ui.h"
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,9 +36,12 @@ static volatile int  g_run   = 0;
 // Per-app hook. The default accepts any parameter the app marked CFG_LIVE in its
 // ow_config[] table, with that table's range check. An app overrides this
 // (uiloop.c) to map other names, e.g. to command bits in the arm word.
-__attribute__((weak)) void CmdApply(pru_mem_t* pm, const char* name, float value) {
-  if (ConfigSetLive(pm->p, name, (double) value) != 0)
+__attribute__((weak)) int CmdApply(pru_mem_t* pm, const char* name, float value) {
+  if (ConfigSetLive(pm->p, name, (double) value) != 0) {
     fprintf(stderr, "[cmd] refused: %s %g (not a live parameter, or out of range)\n", name, value);
+    return -1;
+  }
+  return 0;
 }
 
 static void* CmdRxLoop(void* arg) {
@@ -64,14 +68,24 @@ static void* CmdRxLoop(void* arg) {
       fprintf(stderr, "[cmd] rx: record_stop\n");
       continue;
     }
-    if (sscanf(arg, "%f", &value) != 1)
+    if (sscanf(arg, "%f", &value) != 1 || !isfinite(value))
       continue;
+    for (char* c = name; *c; c++)          // names are plain words; keep the event log valid JSON
+      if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
+            *c == '_' || *c == '-' || *c == '.'))
+        *c = '_';
     fprintf(stderr, "[cmd] rx: %s %.3f\n", name, value);   // arrival log (low rate)
     if (strcmp(name, "arm") == 0) {       // the single gate (the A72 owns the arm word)
       if (value != 0.0f) PruArmSet(g_pm->s, ARM_ARMED);     // (two threads write this word: pru.c)
       else               PruArmClear(g_pm->s, ARM_ARMED);
-    } else if (g_pm->s->arm & ARM_ARMED) {   // no other change unless armed
-      CmdApply(g_pm, name, value);
+      UiLogEvent(value != 0.0f ? "arm" : "disarm", NULL);
+    } else {
+      char detail[160];
+      snprintf(detail, sizeof(detail), "\"name\": \"%s\", \"value\": %.9g", name, value);
+      if (!(g_pm->s->arm & ARM_ARMED))       // no other change unless armed
+        UiLogEvent("ignored", detail);
+      else
+        UiLogEvent(CmdApply(g_pm, name, value) == 0 ? "set" : "refused", detail);
     }
   }
   return NULL;

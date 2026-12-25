@@ -34,9 +34,14 @@
 //
 // What any other name means is the app's: CmdApply() is a per-app hook. The default
 // accepts the parameters the app marked CFG_LIVE in its ow_config[] table
-// (format.c), range-checked; an app overrides it for anything else.
+// (format.c), range-checked; an app overrides it for anything else. It returns 0
+// if the command was applied and -1 if it was refused.
+//
+// While a log is being written, every command is also recorded in its event log
+// (log.h): "set" when applied, "refused" when not, "ignored" when it arrived
+// disarmed, and "arm" / "disarm".
 void CmdInit(pru_mem_t* pm);
 void CmdCleanup(void);
-void CmdApply(pru_mem_t* pm, const char* name, float value);
+int  CmdApply(pru_mem_t* pm, const char* name, float value);   // 0 = applied, -1 = refused
 
 #endif /* _CMD_H_ */
