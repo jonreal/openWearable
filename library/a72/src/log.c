@@ -179,8 +179,10 @@ int LogNewFile(log_t* log, char* file) {
   }
   if (log->fd < 0) {
     printf("Error opening log file %s\n", file);
+    log->file[0] = '\0';
     return -1;
   }
+  snprintf(log->file, sizeof(log->file), "%s", actual);
 
   // ASCII header (written directly, before the writer thread starts): magic,
   // metadata, schema, then a "#DATA" sentinel. Raw binary records follow.

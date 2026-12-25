@@ -32,6 +32,7 @@
 #define OW_SCOPE_VER          1
 #define OW_SCOPE_KIND_DATA    0
 #define OW_SCOPE_KIND_SCHEMA  1
+#define OW_SCOPE_KIND_STATUS  2   // ASCII "key=value key=value ...": what the A72 knows about the run
 #define OW_SCOPE_HEADER_SIZE  12
 
 typedef struct {
@@ -46,5 +47,6 @@ typedef struct {
 udp_t* UdpInit(const char* myhostname);
 void UdpPublish(const log_t* log, udp_t* udp);   // sends one binary DATA frame
 void UdpPublishSchema(udp_t* udp);               // sends the '#fields:' SCHEMA frame
+void UdpPublishStatus(udp_t* udp, const char* text);   // sends one STATUS frame
 
 #endif

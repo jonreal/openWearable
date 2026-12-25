@@ -30,6 +30,19 @@ class TimePanel:
                 "y": self.y, "step": self.step}
 
 
+class Readout:
+    """One number shown as text: the newest value of `field`, with `digits` decimals.
+    For things better read than plotted (a counter that should stay 0, a status code)."""
+
+    def __init__(self, label, field, digits=0):
+        self.label = label
+        self.field = field
+        self.digits = digits
+
+    def to_dict(self):
+        return {"label": self.label, "field": self.field, "digits": self.digits}
+
+
 class Control:
     """A control widget bound to a board command (see cmd.c CmdApply).
 
@@ -66,6 +79,7 @@ class Dashboard:
         self.x = x            # x-axis field name; None -> auto-detect / sample index
         self.panels = []
         self.controls = []
+        self.readouts = []
 
     def add(self, panel):
         self.panels.append(panel)
@@ -75,10 +89,15 @@ class Dashboard:
         self.controls.append(c)
         return self
 
+    def readout(self, r):
+        self.readouts.append(r)
+        return self
+
     def to_dict(self):
         return {"title": self.title, "x": self.x,
                 "panels": [p.to_dict() for p in self.panels],
-                "controls": [c.to_dict() for c in self.controls]}
+                "controls": [c.to_dict() for c in self.controls],
+                "readouts": [r.to_dict() for r in self.readouts]}
 
 
 def pick_x(fields, x=None):

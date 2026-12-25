@@ -14,6 +14,13 @@
     <button id="arm" class="disarmed" type="button">DISARMED</button>
     <span id="status" class="disconnected">connecting…</span>
   </header>
+  <div id="banner" hidden></div>
+  <section id="record" hidden>
+    <input id="trial" type="text" placeholder="trial name" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <button id="rec" class="idle" type="button">RECORD</button>
+    <span id="recfile"></span>
+  </section>
+  <section id="readouts" hidden></section>
   <section id="controls" hidden></section>
   <main id="panels"></main>
   <script src="vendor/uPlot.iife.min.js"></script>

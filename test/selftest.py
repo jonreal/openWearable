@@ -224,8 +224,11 @@ def check_telemetry():
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            universal_newlines=True)
     # (seconds after the first data frame, command); what the echo must show is checked below
-    script = [(1.0, "setpoint 0.5"), (2.0, "arm 1"), (3.0, "setpoint 0.5"), (4.0, "setpoint 5"), (5.0, "arm 0")]
+    trial = "selftest_%d" % int(time.time())
+    script = [(1.0, "setpoint 0.5"), (1.5, "record_start " + trial), (2.0, "arm 1"), (3.0, "setpoint 0.5"),
+              (4.0, "setpoint 5"), (4.5, "record_stop"), (5.0, "arm 0")]
     rec, fields, rows, lost, last_seq, t0 = None, [], [], 0, None, None
+    status = []                                              # (seconds, {key: value}) from STATUS frames
     deadline = time.time() + 40
     while app.poll() is None and time.time() < deadline:
         try:
@@ -240,6 +243,9 @@ def check_telemetry():
             if m and rec is None:
                 fields = [f.split(":") for f in m.group(1).split(",")]
                 rec = struct.Struct("<" + "".join(types[t] for _, t in fields))
+        elif kind == 2 and t0 is not None:                   # STATUS frame: "key=value ..."
+            status.append((time.time() - t0, dict(t.split("=", 1) for t in pkt[12:].decode("ascii", "replace").split()
+                                                  if "=" in t)))
         elif kind == 0 and rec is not None and len(pkt) >= 12 + rec.size:
             t0 = t0 or time.time()
             if last_seq is not None:
@@ -263,12 +269,23 @@ def check_telemetry():
     refused  = abs(at(4.8)[2] - 0.5) < 0.001                 # 5 is outside -1..1: still 0.5
     disarmed = at(5.8)[1] == 0
     rate = len(rows) / rows[-1][0] if rows and rows[-1][0] > 0 else 0.0
+    # recording asked for by the host: the status frames must say so, and the file must hold the data
+    st_at = lambda t: min(status, key=lambda s: abs(s[0] - t))[1] if status else {}
+    log_file = os.path.join(ROOT, st_at(3.0).get("file", "-"))
+    recording = st_at(3.0).get("logging") == "1" and st_at(3.0).get("file", "").startswith("datalog/" + trial)
+    stopped = st_at(5.5).get("logging") == "0"
+    ended = bool(status) and status[-1][1].get("running") == "0"
+    size = os.path.getsize(log_file) if recording and os.path.exists(log_file) else 0
+    if size:
+        os.remove(log_file)
+    recorded = recording and stopped and size > 2000 * (rec.size if rec else 1)   # 3 s at 1 kHz, at least 2 s kept
     ok = (app.returncode == 0 and ignored and applied and refused and disarmed and lost == 0
-          and 150 <= rate <= 250 and cores_stopped())
+          and 150 <= rate <= 250 and recorded and ended and cores_stopped())
     report("telemetry", ok, "%d frames at %.0f per second, %d lost; disarmed command %s, armed command %s, "
-           "out-of-range value %s, disarm %s"
+           "out-of-range value %s, disarm %s; remote recording %s (%d kB); end of run %s"
            % (len(rows), rate, lost, "ignored" if ignored else "NOT ignored", "applied" if applied else "NOT applied",
-              "refused" if refused else "NOT refused", "seen" if disarmed else "NOT seen")
+              "refused" if refused else "NOT refused", "seen" if disarmed else "NOT seen",
+              "started and stopped" if recorded else "FAILED", size // 1024, "reported" if ended else "NOT reported")
            if rows else "no telemetry frames received (app status %s): %s" % (app.returncode, (err or "")[-160:]))
 
 

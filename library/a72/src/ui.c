@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include "cpuloop.h"
 #include "log.h"
 #include "pru.h"
@@ -69,6 +70,8 @@ static void UiTimerCallback(int sig) {
     static unsigned schema_beat = 0;
     if ((schema_beat++ % 200) == 0)      // about once a second: lets a late listener start
       UdpPublishSchema(uidata.udp);
+    if ((schema_beat % 40) == 0)         // five times a second
+      UiPublishStatus(1);
   }
 
   CpuLoop(uidata.cpu_state);
@@ -212,8 +215,64 @@ void UiStopAndSaveLog(void) {
 }
 
 void UiNewLogFile(char* log_file) {
-  LogNewFile(uidata.log, log_file);
-  uidata.flag.logfile = 1;
+  if (LogNewFile(uidata.log, log_file) == 0)
+    uidata.flag.logfile = 1;
+}
+
+// One STATUS frame to the host (no-op without -u). `running` is 0 for the last
+// frame of a run, sent from main() after the cores have stopped.
+void UiPublishStatus(int running) {
+  if (!uidata.flag.udppublish || uidata.udp == NULL)
+    return;
+  static const char* const core_name[] = { "PRU0", "PRU1", "A72", "R5F" };
+  const shared_mem_t* s = uidata.pru_mem->s;
+  unsigned core = s->fault.core;
+  char text[700];
+  snprintf(text, sizeof(text),
+           "app=%s running=%d armed=%d logging=%d file=%s fault=%d code=%u core=%s context=0x%06x frame=%u",
+           uidata.flag.app, running, (s->arm & ARM_ARMED) ? 1 : 0, uidata.flag.logging,
+           uidata.flag.logging ? uidata.log->file : "-",
+           s->fault.raised ? 1 : 0, (unsigned) s->fault.code, core < 4 ? core_name[core] : "?",
+           (unsigned) s->fault.context, (unsigned) s->fault.frame);
+  UdpPublishStatus(uidata.udp, text);
+}
+
+// Start a log from the host (command "record_start <trial>"): datalog/<trial>,
+// relative to where the app was started, like the menu's `s`. The name may hold
+// letters, digits, '-', '_' and '.', nothing else, so it cannot leave datalog/.
+// Returns 0 if a log is now being written.
+int UiRecordStart(const char* trial) {
+  if (uidata.flag.logging)
+    return 0;                             // already recording: leave it
+  size_t n = strlen(trial);
+  if (n == 0 || n > 100 || trial[0] == '.')
+    return -1;
+  for (size_t i = 0; i < n; i++) {
+    char c = trial[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+          c == '-' || c == '_' || c == '.'))
+      return -1;
+  }
+  char path[160];
+  mkdir("datalog", 0755);                 // exists already, normally
+  snprintf(path, sizeof(path), "datalog/%s", trial);
+  UiNewLogFile(path);
+  if (!uidata.flag.logfile)
+    return -1;
+  UiStartLog();
+  return 0;
+}
+
+// Stop it (command "record_stop"). Called from the command thread, while the
+// timer callback on the main thread may be in the middle of writing a record:
+// stop new records first, give that callback time to finish, then close the file.
+void UiRecordStop(void) {
+  if (!uidata.flag.logging)
+    return;
+  uidata.flag.logging = 0;
+  usleep(20000);                          // four timer periods
+  LogSaveFile(uidata.log);
+  uidata.flag.logfile = 0;
 }
 
 

@@ -28,7 +28,11 @@
 // its operator goes away. There are no acknowledgements: an app echoes what it
 // applied, and `armed`, into its telemetry, and the operator's display shows the echo.
 //
-// What a name means is the app's: CmdApply() is a per-app hook. The default
+// Two commands belong to the library and work whether armed or not, because they
+// do not act on anything: "record_start <trial>" starts a log in datalog/<trial>
+// and "record_stop" ends it.
+//
+// What any other name means is the app's: CmdApply() is a per-app hook. The default
 // accepts the parameters the app marked CFG_LIVE in its ow_config[] table
 // (format.c), range-checked; an app overrides it for anything else.
 void CmdInit(pru_mem_t* pm);

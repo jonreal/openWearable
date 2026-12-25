@@ -16,6 +16,7 @@
 #include "cmd.h"
 #include "config.h"
 #include "pru.h"
+#include "ui.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,8 +48,23 @@ static void* CmdRxLoop(void* arg) {
     if (n <= 0) continue;                 // timeout / error -> re-check g_run
     buf[n] = '\0';
     char name[64];
+    char arg[128] = "";
     float value;
-    if (sscanf(buf, "%63s %f", name, &value) != 2)
+    if (sscanf(buf, "%63s %127s", name, arg) < 1)
+      continue;
+
+    // Recording is not actuation, so it does not need the channel armed.
+    if (strcmp(name, "record_start") == 0) {
+      int rc = UiRecordStart(arg);
+      fprintf(stderr, "[cmd] rx: record_start %s -> %s\n", arg, rc == 0 ? "recording" : "refused");
+      continue;
+    }
+    if (strcmp(name, "record_stop") == 0) {
+      UiRecordStop();
+      fprintf(stderr, "[cmd] rx: record_stop\n");
+      continue;
+    }
+    if (sscanf(arg, "%f", &value) != 1)
       continue;
     fprintf(stderr, "[cmd] rx: %s %.3f\n", name, value);   // arrival log (low rate)
     if (strcmp(name, "arm") == 0) {       // the single gate (the A72 owns the arm word)

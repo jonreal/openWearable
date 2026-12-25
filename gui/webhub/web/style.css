@@ -85,6 +85,53 @@ main {
 #arm.armed    { background: var(--bad); color: #fff; border-color: var(--bad); }
 #arm.disarmed { color: var(--muted); }
 
+/* run-state banner: a fault, or the app has ended */
+#banner {
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  background: var(--bad);
+  color: #fff;
+}
+#banner.ended { background: var(--panel-bg); color: var(--muted); border-bottom: 1px solid var(--border); }
+
+/* recording row */
+#record, #readouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem 1rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--border);
+}
+#trial {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font: inherit;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--fg);
+}
+#rec {
+  font: 600 12px/1 inherit;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--fg);
+}
+#rec.recording { background: var(--bad); color: #fff; border-color: var(--bad); }
+#recfile { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* numeric read-outs */
+.readout { display: flex; flex-direction: column; min-width: 5.5rem; }
+.readout-label { color: var(--muted); font-size: 11px; }
+.readout-value { font-size: 18px; font-variant-numeric: tabular-nums; }
+
 /* controls panel */
 #controls {
   display: flex;

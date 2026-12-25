@@ -35,6 +35,19 @@ no `apps/<app>/gui/dashboard.py` get a one-strip-per-field auto layout from the 
 Create `apps/<app>/gui/dashboard.py` with a `build()` returning a `Dashboard`, referencing
 the field names from that app's `format.c` schema. See `apps/template/gui/dashboard.py`.
 
+## Recording, read-outs and run state
+
+- **Record.** Type a trial name and press RECORD: the board starts a log in `datalog/<trial>`
+  (relative to where the app was started) and STOP ends it. No name gives `trial_<date>_<time>`;
+  an existing file is never overwritten. Recording does not need the console armed. The button
+  shows what the board reports, not what was last pressed.
+- **Read-outs.** A dashboard may declare `Readout(label, field, digits)`: the newest value of a
+  field shown as a number, for things better read than plotted (a counter that should stay 0).
+- **Run state.** A red banner appears when a core raises a fault, with the code and the core
+  that raised it, and a grey one when the app on the board has ended.
+
+The board sends this state five times a second in a STATUS frame alongside the data.
+
 ## Controls
 
 A dashboard may declare sliders and toggles. They are sent to the board as `<name> <value>`

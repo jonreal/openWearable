@@ -226,6 +226,7 @@ int main(int argc, char **argv) {
             (unsigned) pru_mem.s->fault.context,
             (unsigned) pru_mem.s->fault.frame);
   }
+  UiPublishStatus(0);   // tell a listening host the run has ended, and why
   UiCleanup();
   return faulted ? 2 : 0;
 }

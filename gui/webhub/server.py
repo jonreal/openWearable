@@ -16,6 +16,7 @@ Then open http://<this-host>:8080 from a laptop or phone on the same network.
 import argparse
 import asyncio
 import json
+import re
 import socket
 import threading
 import time
@@ -98,6 +99,8 @@ async def ws_handler(request):
                         "dashboard": dash.to_dict(),
                         "fields": hub.listener.stats()["fields"]})
 
+    sent_status = [0.0]
+
     async def sender():
         cursor = None  # None -> first send is the current window (backlog), then increments
         period = 1.0 / hub.fps
@@ -107,6 +110,10 @@ async def ws_handler(request):
             if cols:
                 await ws.send_json({"type": "data",
                                     "cols": {k: v.tolist() for k, v in cols.items()}})
+            status = hub.listener.status()         # run state: recording, armed, fault
+            if status and time.monotonic() - sent_status[0] >= 0.25:
+                sent_status[0] = time.monotonic()
+                await ws.send_json({"type": "status", "status": status})
 
     send_task = asyncio.create_task(sender())
     try:
@@ -125,6 +132,9 @@ async def ws_handler(request):
                     sent = hub.commander.send(m["name"], m["value"])
                 elif kind == "arm":
                     sent = hub.commander.arm(bool(m.get("on")))
+                elif kind == "record":             # start (with a trial name) or stop a log
+                    trial = re.sub(r"[^A-Za-z0-9._-]", "_", str(m.get("name") or "").strip()).lstrip(".")
+                    sent = hub.commander.record((trial or time.strftime("trial_%Y%m%d_%H%M%S")) if m.get("on") else None)
             except Exception as e:
                 sent, hub.commander.last_error = False, f"bad control message: {e}"
             if not sent:                           # tell the operator: the board never saw it

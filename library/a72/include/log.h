@@ -47,6 +47,7 @@ typedef struct {
 // Log File Struct
 typedef struct{
   int fd;
+  char file[600];              // the file being written ("" when none)
   circbuff_t* cbuff;
   char write_buff[WRITE_BUFF_LEN];   // producer packs records here, then pushes
   const pru_mem_t* pru_mem;

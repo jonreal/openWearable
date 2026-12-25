@@ -23,11 +23,18 @@ class Commander:
     def send(self, name, value):
         """Send one command line. Returns False (never raises) if there's no board
         host yet or the host doesn't resolve, so a bad target can't break control."""
+        return self.send_line(f"{name} {float(value)}")
+
+    def record(self, trial):
+        """Start a log on the board (datalog/<trial>), or stop it with trial=None."""
+        return self.send_line(f"record_start {trial}" if trial else "record_stop")
+
+    def send_line(self, line):
         if not self.host:
             self.last_error = "no board address yet (no telemetry received)"
             return False
         try:
-            self.sock.sendto(f"{name} {float(value)}\n".encode("ascii"), (self.host, self.port))
+            self.sock.sendto((line + "\n").encode("ascii"), (self.host, self.port))
             self.last_error = None
             return True
         except OSError as e:                 # incl. gaierror (unresolvable host)

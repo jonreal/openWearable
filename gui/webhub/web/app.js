@@ -7,6 +7,13 @@ const titleEl = document.getElementById("title");
 const controlsEl = document.getElementById("controls");
 const armBtn = document.getElementById("arm");
 
+const bannerEl = document.getElementById("banner");
+const recordEl = document.getElementById("record");
+const trialEl = document.getElementById("trial");
+const recBtn = document.getElementById("rec");
+const recFileEl = document.getElementById("recfile");
+const readoutsEl = document.getElementById("readouts");
+
 const WINDOW = 2000; // samples kept per field (uPlot downsamples to screen width)
 const PALETTE = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b",
                  "#8b5cf6", "#ec4899", "#14b8a6", "#eab308"];
@@ -20,6 +27,8 @@ let plotsReady = false;
 let controls = [];        // [{spec, el, valEl, echoEl}]
 let armed = false;
 let sock = null;          // active WebSocket (controls send through it)
+let readouts = [];        // [{spec, el}]
+let runStatus = null;     // the board's last STATUS frame, or null if it sends none
 
 function color(i) { return PALETTE[i % PALETTE.length]; }
 
@@ -81,6 +90,7 @@ function setup(msg) {
     plots.push({ u, fields: p.fields });
   }
   plotsReady = true;
+  buildReadouts(dash.readouts || []);
   buildControls(dash.controls || []);
   redraw();
 }
@@ -152,14 +162,79 @@ function buildControls(specs) {
   setArmed(false);
 }
 
+// -- numeric read-outs: the newest value of a field, as text -------------------
+function buildReadouts(specs) {
+  readoutsEl.innerHTML = "";
+  readouts = [];
+  readoutsEl.hidden = specs.length === 0;
+  for (const spec of specs) {
+    const box = document.createElement("div");
+    box.className = "readout";
+    const label = document.createElement("span");
+    label.className = "readout-label";
+    label.textContent = spec.label;
+    const el = document.createElement("span");
+    el.className = "readout-value";
+    el.textContent = "--";
+    box.appendChild(label);
+    box.appendChild(el);
+    readoutsEl.appendChild(box);
+    readouts.push({ spec, el });
+  }
+}
+
+function updateReadouts() {
+  for (const r of readouts) {
+    const v = latest(r.spec.field);
+    if (v !== null) r.el.textContent = (+v).toFixed(r.spec.digits || 0);
+  }
+}
+
+// -- run state from the board: recording, armed, fault, ended -------------------
+// The board says five times a second whether it is writing a log (and where),
+// whether it is armed, and whether a core raised a fault. The Record button shows
+// what the board reports, not what was last tapped.
+function applyStatus(st) {
+  runStatus = st;
+  recordEl.hidden = false;
+  const recording = st.logging === "1";
+  recBtn.textContent = recording ? "STOP" : "RECORD";
+  recBtn.className = recording ? "recording" : "idle";
+  trialEl.disabled = recording;
+  recFileEl.textContent = recording ? "writing " + st.file : "";
+  setArmed(st.armed === "1");
+
+  const stale = st.age_s > 2;           // no status for 2 s: the app is gone
+  if (st.fault === "1") {
+    bannerEl.hidden = false;
+    bannerEl.className = "fault";
+    bannerEl.textContent = `FAULT: code ${st.code} raised by ${st.core} at frame ${st.frame}` +
+                           ` (context ${st.context}). The run has stopped.`;
+  } else if (st.running === "0" || stale) {
+    bannerEl.hidden = false;
+    bannerEl.className = "ended";
+    bannerEl.textContent = st.running === "0" ? "The app on the board has ended."
+                                              : "No status from the board for " + Math.round(st.age_s) + " s.";
+  } else {
+    bannerEl.hidden = true;
+  }
+}
+
+recBtn.onclick = () => {
+  const recording = runStatus && runStatus.logging === "1";
+  sendCmd({ type: "record", on: !recording, name: trialEl.value });
+};
+
 function latest(field) {
   const b = buffers[field];
   return (b && b.length) ? b[b.length - 1] : null;
 }
 
 function updateControls() {
-  const a = latest("armed");
-  if (a !== null) setArmed(a >= 0.5);
+  if (!runStatus) {                     // an app without status frames: use its echo field
+    const a = latest("armed");
+    if (a !== null) setArmed(a >= 0.5);
+  }
   for (const c of controls) {
     if (!c.spec.echo) continue;
     const v = latest(c.spec.echo);
@@ -191,6 +266,7 @@ function appendData(cols) {
   }
   redraw();
   updateControls();
+  updateReadouts();
 }
 
 function redraw() {
@@ -218,6 +294,7 @@ function connect() {
     if (msg.type === "init") setup(msg);
     else if (msg.type === "data") appendData(msg.cols);
     else if (msg.type === "error") showError(msg.text);
+    else if (msg.type === "status") applyStatus(msg.status);
   };
   sock.onclose = () => { setStatus(false); setTimeout(connect, 1000); };
   sock.onerror = () => sock.close();

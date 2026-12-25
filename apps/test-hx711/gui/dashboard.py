@@ -8,11 +8,12 @@ hx_raw is the raw 24-bit reading in counts; it changes about ten times a second 
 HX711's conversion rate), so the trace is a staircase. hx_count counts conversions.
 """
 
-from gui.webhub import Dashboard, TimePanel
+from gui.webhub import Dashboard, TimePanel, Readout
 
 
 def build():
     d = Dashboard(title="test-hx711", x="frame")
     d.add(TimePanel("Bridge reading", ["hx_raw"], y="counts", step=True))
-    d.add(TimePanel("Conversions", ["hx_count"]))
+    d.readout(Readout("reading (counts)", "hx_raw"))
+    d.readout(Readout("conversions", "hx_count"))
     return d

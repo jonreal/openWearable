@@ -46,6 +46,7 @@ MAGIC = b"OW"
 VERSION = 1
 KIND_DATA = 0
 KIND_SCHEMA = 1
+KIND_STATUS = 2      # ASCII "key=value ...": run state the board's A-core knows
 
 # magic(2s) version(B) kind(B) schema_id(I) seq(I) -> 12 bytes, no padding under '<'
 _HEADER = struct.Struct("<2sBBII")
@@ -152,6 +153,8 @@ class ScopeListener:
         self._recent = deque()   # monotonic recv times, trimmed to _WIN seconds
         self._WIN = 2.0
         self._src_host = None    # IP of the last telemetry sender (the board)
+        self._status = {}        # last STATUS frame, as a dict of strings
+        self._status_at = 0.0    # time.monotonic() when it arrived
 
     # -- lifecycle ----------------------------------------------------------
     def start(self):
@@ -182,6 +185,13 @@ class ScopeListener:
     def __exit__(self, *exc):
         self.stop()
 
+    def status(self):
+        """The board's last STATUS frame as a dict of strings, plus its age in seconds
+        under "age_s"; empty if none has arrived (an app without status frames)."""
+        if not self._status:
+            return {}
+        return dict(self._status, age_s=round(time.monotonic() - self._status_at, 2))
+
     def source_host(self):
         """IP of the last telemetry sender (the board), or None if none seen yet."""
         return self._src_host
@@ -208,6 +218,10 @@ class ScopeListener:
                 self._handle_schema(schema_id, payload)
             elif kind == KIND_DATA:
                 self._handle_data(schema_id, seq, payload)
+            elif kind == KIND_STATUS:
+                pairs = (t.split("=", 1) for t in payload.decode("ascii", "ignore").split() if "=" in t)
+                self._status = {k: v for k, v in pairs}
+                self._status_at = time.monotonic()
             else:
                 self._bad_frames += 1
 

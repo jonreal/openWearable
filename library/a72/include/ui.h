@@ -70,5 +70,8 @@ int  UiShouldExit(void);     // Ctrl-C / SIGTERM, a raised fault, or the -t limi
 void UiStartRunClock(void);  // start the -t clock
 
 int UiLogging(void);
+void UiPublishStatus(int running);     // one STATUS frame to the host (with -u)
+int UiRecordStart(const char* trial);  // start / stop a log on the host's request
+void UiRecordStop(void);
 
 #endif /* _TUI_H_ */

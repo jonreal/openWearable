@@ -114,3 +114,16 @@ void UdpPublishSchema(udp_t* udp) {
       (struct sockaddr *) &(udp->remoteServAddr), sizeof(udp->remoteServAddr));
 }
 
+
+// One STATUS frame: [header][ASCII "key=value key=value ..."]. Things that are not
+// in the state record because the A72 knows them, not the PRU: whether a log is
+// being written and where, whether the channel is armed, a fault and its origin.
+void UdpPublishStatus(udp_t* udp, const char* text) {
+  uint8_t pkt[OW_SCOPE_HEADER_SIZE + 700];
+  int n = ScopeWriteHeader(pkt, OW_SCOPE_KIND_STATUS, udp->schema_id, 0);
+  int len = (int) strlen(text);
+  if (len > 700) len = 700;
+  memcpy(pkt + n, text, (size_t) len);
+  sendto(udp->sd, pkt, (size_t) (n + len), 0,
+      (struct sockaddr *) &(udp->remoteServAddr), sizeof(udp->remoteServAddr));
+}
