@@ -57,6 +57,27 @@ apt update && apt upgrade
 
 ---
 
+## BeagleBone AI-64: the short way
+
+Once the board is flashed, reachable as root and on the network (Part A), one script does
+the rest of this guide for the AI-64:
+
+```bash
+git clone https://github.com/jonreal/openWearable.git /root/openWearable
+cd /root/openWearable && git checkout am64x
+utils/install_ow.sh             # run it again after each reboot it asks for
+```
+
+It installs the compilers and the pinned kernel, TI's PRU headers, the device tree and the
+boot entry for it, the firmware for every core, an editor set-up (neovim, plugins, shell
+settings from `utils/dotfiles`; skip with `--no-dotfiles`), builds everything and finishes by
+running the self-test. Every step checks first whether it is already done, so it can be run
+at any time; `utils/install_ow.sh --check` only reports. It keeps the original boot
+configuration as `extlinux.conf.before-ow` and adds a boot entry with the stock device tree
+to fall back on. Parts B to D below describe the same steps by hand.
+
+---
+
 ## Part B — Toolchains
 
 ### B.1 PRU compiler (both boards)
@@ -189,6 +210,11 @@ app's `Makefile` names its sources; the rules are in `apps/app.mk`.
 
 ## Part E — Optional developer environment (dotfiles, editor)
 ```bash
+# E.0 shell, editor and git settings (existing files are yours to keep or replace)
+cp ~/openWearable/utils/dotfiles/bashrc    ~/.bashrc
+cp ~/openWearable/utils/dotfiles/vimrc     ~/.vimrc
+cp ~/openWearable/utils/dotfiles/gitconfig ~/.gitconfig
+
 # E.1 neovim
 sudo apt-get install neovim
 mkdir -p ~/.config/nvim

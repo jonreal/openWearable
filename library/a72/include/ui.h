@@ -58,6 +58,8 @@ int UiCleanup(void);
 void UiNewLogFile(char* log_file);
 void UiStartLog(void);
 void UiStopAndSaveLog(void);
+void UiStopLog(void);    // stop taking records (the file stays open)
+void UiSaveLog(void);    // close the file
 
 void UiWelcome(void);
 void UiPollForUserInput(void);

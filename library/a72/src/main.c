@@ -227,11 +227,18 @@ int main(int argc, char **argv) {
              (unsigned) pru_mem.s->fault.context, (unsigned) pru_mem.s->fault.frame);
     UiLogEvent("fault", detail);
   }
-  if (UiLogging())
-    UiStopAndSaveLog();
+  // Stop taking records now, while the loop still runs, but close the file only
+  // after the loop has ended: writing the last of a long log to the card can take
+  // a while. (Records taken after the PRUs stop would be stale ring slots.) The
+  // shared memory is still readable until the PRUs are restarted below.
+  int logging = UiLogging();
+  if (logging)
+    UiStopLog();
   PruArmClear(pru_mem.s, ARM_R5F_UP);   // the R5F is about to stop on purpose: not a fault
   R5fCleanup();   // stop the R5F before the PRU (ICSSG stays clocked under it)
   PruEnable(0, pru_mem.s);
+  if (logging)
+    UiSaveLog();
   PruRestart();
 
   int faulted = pru_mem.s->fault.raised;

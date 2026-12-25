@@ -31,6 +31,7 @@
 #include "nn.h"
 #include "dsp.h"
 #include "config.h"
+#include "rt.h"
 //#include "roshelper.h"
 
 volatile sig_atomic_t input_ready;
@@ -49,12 +50,52 @@ static void UiInputCallback(int sig) {
   input_ready = 1;
 }
 
+// ---------------------------------------------------------------------------
+// Heartbeat (mem_types.h): PRU0 stops the run if arm_beat stands still for
+// HEARTBEAT_TIMEOUT_MS. It is counted by a small real-time thread, every 5 ms,
+// so that an ordinary pause of the main thread does not stop a run: closing a
+// large log (fsync) can block the main thread for longer than the timeout.
+//
+// The thread dies with the process and stops with it (crash, kill, SIGSTOP), so
+// those are caught. To also catch a main thread that has hung for good, it stops
+// beating if the timer callback has not run for MAIN_STALL_LIMIT_MS.
+// ---------------------------------------------------------------------------
+#define HEARTBEAT_PERIOD_US   5000
+#define MAIN_STALL_LIMIT_MS   2000
+static volatile uint32_t timer_ticks = 0;     // counted by the timer callback (main thread)
+static volatile int      heartbeat_run = 0;
+static pthread_t         heartbeat_thread;
+
+static void* UiHeartbeat(void* arg) {
+  (void) arg;
+  sigset_t set;                           // the timer signal stays on the main thread
+  sigemptyset(&set);
+  sigaddset(&set, SIGALRM);
+  sigaddset(&set, SIGIO);
+  sigaddset(&set, SIGINT);
+  sigaddset(&set, SIGTERM);
+  pthread_sigmask(SIG_BLOCK, &set, NULL);
+  RtThisThread("Heartbeat", RT_BRIDGE_PRIORITY + 10);
+
+  uint32_t seen = timer_ticks;
+  uint32_t stalled_ms = 0;
+  while (heartbeat_run) {
+    if (timer_ticks != seen) {
+      seen = timer_ticks;
+      stalled_ms = 0;
+    } else {
+      stalled_ms += HEARTBEAT_PERIOD_US / 1000;
+    }
+    if (stalled_ms < MAIN_STALL_LIMIT_MS)
+      uidata.pru_mem->s->arm_beat++;
+    usleep(HEARTBEAT_PERIOD_US);
+  }
+  return NULL;
+}
+
 static void UiTimerCallback(int sig) {
 
-  // Heartbeat: PRU0 stops the run if this stands still (mem_types.h). It is here,
-  // in the timer callback, so it follows the app itself: it keeps going while the
-  // menu waits for a key, and stops if the app dies, hangs or is paused.
-  uidata.pru_mem->s->arm_beat++;
+  timer_ticks++;                         // the heartbeat thread watches this
 
   //DebugPinHigh();
 
@@ -202,6 +243,13 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
  	timer.it_interval.tv_usec = 5000;
 	setitimer(ITIMER_REAL, &timer, NULL);
 
+  heartbeat_run = 1;
+  if (pthread_create(&heartbeat_thread, NULL, UiHeartbeat, NULL) != 0) {
+    printf("Could not start the heartbeat thread.\n");
+    heartbeat_run = 0;
+    return -1;
+  }
+
   printf("TUI initialized.\n");
   fflush(stdout);
   return 0;
@@ -209,6 +257,17 @@ int UiInit(pru_mem_t* pru_mem, ui_flags_t flags) {
 
 void UiStartLog(void) {
   uidata.flag.logging = 1;
+}
+
+// The two halves of UiStopAndSaveLog, for the end of a run (main.c): stop taking
+// records, and later close the file.
+void UiStopLog(void) {
+  uidata.flag.logging = 0;
+}
+
+void UiSaveLog(void) {
+  LogSaveFile(uidata.log);
+  uidata.flag.logfile = 0;
 }
 
 void UiStopAndSaveLog(void) {
@@ -377,6 +436,10 @@ int UiLogging(void) {
 int UiCleanup(void) {
 
   alarm(0);
+  if (heartbeat_run) {
+    heartbeat_run = 0;
+    pthread_join(heartbeat_thread, NULL);
+  }
 
   if (uidata.flag.nn_enable)
     NnStop();
