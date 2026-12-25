@@ -158,6 +158,14 @@ cd ~/BeagleBoard-DeviceTrees && make install_arm64
   ```
   fdt /ti/k3-j721e-boneai64-openWearable.dtb
   ```
+- In the same boot label, add two arguments to the end of the `append` line:
+  ```
+  clk_ignore_unused pd_ignore_unused
+  ```
+  They stop Linux from switching off clocks and power domains it has no driver using. The DSP
+  cores' tick timers are reserved in the device tree and their firmware expects them to be
+  powered already; this is the configuration the C7x and C66x firmware has always been run
+  with. (Whether the cores also run without them has not been tried.)
 - Don't reboot yet — install the core firmware (C.3), then reboot once.
 
 > The base `k3-j721e-boneai64-openWearable.dtb` **is** the default and runs everything — the

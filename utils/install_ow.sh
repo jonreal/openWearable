@@ -56,7 +56,13 @@ PSSP_DIR=/root/pru-software-support-package
 DTS=k3-j721e-boneai64-openWearable.dts
 DTB=k3-j721e-boneai64-openWearable.dtb
 EXTLINUX=/boot/firmware/extlinux/extlinux.conf
-BOOT_ARGS="clk_ignore_unused pd_ignore_unused"   # as on the reference board
+# Kernel arguments added to the boot entry. They stop Linux from switching off clocks
+# and power domains it has no driver using. The DSP cores' tick timers are reserved
+# in the device tree (Linux has no driver on them) and their firmware expects them
+# to be powered already, so this is the configuration the C7x and C66x firmware has
+# always been run with. Whether the cores also run without the arguments has not
+# been tried; they cost nothing but a little idle power.
+BOOT_ARGS="clk_ignore_unused pd_ignore_unused"
 LOG=/root/install_ow.log
 
 CHECK=0; DOTFILES=1; FORCE_DOTFILES=0; RUN_TEST=1; GIT_NAME=""; GIT_EMAIL=""
