@@ -28,15 +28,18 @@ typedef struct {
   nn_out_t nn;
 } cpu_state_t;
 
+#define ADC_MAX_BOARDS 2        // boards that can be chained on the one bus
+
 // --- r5f_state: the R5F's ADS1299 read. Written by the R5F each tick; PRU0
 // snapshots it into the state ring, so it rides the log like any PRU field.
 // The framework zeroes this whole struct at R5F startup.
 typedef struct {
   volatile uint32_t r5fvar;       // R5F loop counter (resets per run)
-  volatile int32_t  adc[8];       // 8 channel conversions (sign-extended 24-bit)
-  volatile uint32_t status;       // ADS1299 status word of the last sample
+  volatile int32_t  adc[ADC_MAX_BOARDS * 8]; // conversions (sign-extended 24-bit): board 1 = [0..7], board 2 = [8..15]
+  volatile uint32_t status;       // status word of the last sample, board 1 (the one the host plugs into)
+  volatile uint32_t status2;      // same, board 2 (0 with one board)
   volatile uint32_t nsample;      // samples read (a tick with no new sample repeats the last)
-  volatile uint32_t nbad;         // samples whose status word lacked the 1100 header
+  volatile uint32_t nbad;         // samples in which a board's status word lacked the 1100 header
   volatile uint32_t id;           // ID register read at init (0x1E in the low 5 bits)
   volatile uint32_t hlrev;        // McSPI7 HL_REV reach self-check (set in Init)
 } r5f_state_t;
@@ -60,6 +63,7 @@ typedef struct {
   uint32_t adc_gain;       // ads1299_gain_t: PGA gain, all channels
   uint32_t adc_mux;        // ads1299_mux_t: channel input, all channels
   uint32_t adc_srb1;       // 1 = single-ended against SRB1
+  uint32_t adc_boards;     // boards in the chain: 1 or 2
   // The settings as they are written in a config file. PruLoadParams (uiloop.c)
   // turns them into the register codes above, which are what the R5F reads.
   uint32_t set_rate_sps;   // 250, 500, 1000, 2000, 4000, 8000 or 16000

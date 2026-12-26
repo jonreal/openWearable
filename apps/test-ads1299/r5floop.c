@@ -22,9 +22,11 @@
 #define LINE_RESET  46u      // P9.27
 #define LINE_DRDY   47u      // P9.15
 
+static uint32_t nboards = 1u;
+
 static const ads1299_cfg_t adc_cfg = {
   .spi_base = MCSPI7_BASE,     // pru0_0 bus = McSPI7 (P9.29/30/31)
-  .sclk_div = 24u,             // 50 MHz / 25 = 2 MHz SCLK: a 216-bit frame takes 108 us
+  .sclk_div = 24u,             // 50 MHz / 25 = 2 MHz SCLK: 108 us per board (216 bits each)
   .cs    = { GPIO1_BASE, (1u << 11), 0x0011C230u },                                       // P9.28
   .start = { GPIO_BANK(GPIO0_BASE, LINE_START), GPIO_BIT(LINE_START), 0x0011C0B8u },
   .reset = { GPIO_BANK(GPIO0_BASE, LINE_RESET), GPIO_BIT(LINE_RESET), 0x0011C0BCu },
@@ -39,6 +41,7 @@ void R5f0Init(pru_mem_t* mem) {
     .srb1 = (uint8_t)mem->p->adc_srb1,
     .bias = 1u,
   };
+  nboards = (mem->p->adc_boards == 2u) ? 2u : 1u;
   mem->s->r5f_state.hlrev = mcspiHlRev(MCSPI7_BASE);   // McSPI7 reach self-check
   mem->s->r5f_state.id = Ads1299Init(&adc_cfg);        // 0x1E in the low 5 bits expected
   Ads1299Configure(&set);
@@ -50,13 +53,21 @@ void R5f0UpdateState(const r5f_view_t* view, r5f_io_t* io) {
   if (!Ads1299DataReady())
     return;
 
-  ads1299_sample_t smp;
-  Ads1299Read(&smp, 1u);
-  for (int i = 0; i < 8; i++)
-    io->s->adc[i] = smp.ch[i];
-  io->s->status = smp.status;
+  // One frame holds every board in the chain: the board the host plugs into
+  // first, then the next one, 216 bits each.
+  ads1299_sample_t smp[ADC_MAX_BOARDS];
+  uint32_t ok = 1u;
+  Ads1299Read(smp, nboards);
+  for (uint32_t b = 0; b < nboards; b++) {
+    for (uint32_t i = 0; i < ADS1299_NCH; i++)
+      io->s->adc[b * ADS1299_NCH + i] = smp[b].ch[i];
+    ok &= Ads1299StatusOk(smp[b].status);
+  }
+  io->s->status = smp[0].status;
+  if (nboards > 1u)
+    io->s->status2 = smp[1].status;
   io->s->nsample++;
-  if (!Ads1299StatusOk(smp.status))
+  if (!ok)
     io->s->nbad++;
 }
 

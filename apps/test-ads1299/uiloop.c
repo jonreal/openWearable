@@ -26,11 +26,12 @@ void UiPrintMenu(const pru_mem_t* pru_mem) {
 }
 
 // One line: link health first (ID, samples read, bad status headers), then the
-// eight channels as raw counts. 1 count = 4.5 V / gain / 2^23 at the input.
+// channels as raw counts (16 with two boards). 1 count = 4.5 V / gain / 2^23 at the input.
 static void UiPrintReading(const pru_mem_t* pru_mem) {
   const r5f_state_t* r = &pru_mem->s->r5f_state;
   printf("\t\tid=0x%02X n=%u bad=%u |", (unsigned)r->id, (unsigned)r->nsample, (unsigned)r->nbad);
-  for (int i = 0; i < 8; i++)
+  int n = (pru_mem->p->adc_boards == 2u) ? 16 : 8;
+  for (int i = 0; i < n; i++)
     printf(" %8d", (int)r->adc[i]);
 }
 

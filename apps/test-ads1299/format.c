@@ -22,7 +22,16 @@ const ow_field_t ow_schema[] = {
   { "adc6",    OW_I32, offsetof(state_t, r5f_state.adc[5])   },
   { "adc7",    OW_I32, offsetof(state_t, r5f_state.adc[6])   },
   { "adc8",    OW_I32, offsetof(state_t, r5f_state.adc[7])   },
+  { "adc9",    OW_I32, offsetof(state_t, r5f_state.adc[8])   },
+  { "adc10",   OW_I32, offsetof(state_t, r5f_state.adc[9])   },
+  { "adc11",   OW_I32, offsetof(state_t, r5f_state.adc[10])  },
+  { "adc12",   OW_I32, offsetof(state_t, r5f_state.adc[11])  },
+  { "adc13",   OW_I32, offsetof(state_t, r5f_state.adc[12])  },
+  { "adc14",   OW_I32, offsetof(state_t, r5f_state.adc[13])  },
+  { "adc15",   OW_I32, offsetof(state_t, r5f_state.adc[14])  },
+  { "adc16",   OW_I32, offsetof(state_t, r5f_state.adc[15])  },
   { "status",  OW_U32, offsetof(state_t, r5f_state.status)   },
+  { "status2", OW_U32, offsetof(state_t, r5f_state.status2)  },
   { "nbad",    OW_U32, offsetof(state_t, r5f_state.nbad)     },
   { "id",      OW_U32, offsetof(state_t, r5f_state.id)       },
   { "hlrev",   OW_U32, offsetof(state_t, r5f_state.hlrev)    },
@@ -38,7 +47,7 @@ const size_t ow_schema_count = sizeof ow_schema / sizeof ow_schema[0];
 //  log header. Names say what the number is and its unit.
 // ---------------------------------------------------------------------------
 //
-//  The ADC settings apply to all eight channels and are written as what they
+//  The ADC settings apply to every channel of every board and are written as what they
 //  mean, not as register codes (PruLoadParams in uiloop.c converts and checks
 //  them). The defaults select the internal test signal, a square wave of about
 //  1.9 mV at about 1 Hz, so the board can be checked with no electrodes.
@@ -51,5 +60,6 @@ const cfg_param_t ow_config[] = {
   { "adc_input_test_signal",     CFG_U32,   offsetof(param_mem_t, set_test),     1, 1, 0, 1 },
   { "adc_input_shorted",         CFG_U32,   offsetof(param_mem_t, set_shorted),  1, 0, 0, 1 },
   { "adc_single_ended_srb1",     CFG_U32,   offsetof(param_mem_t, adc_srb1),     1, 0, 0, 1 },
+  { "adc_chained_boards",       CFG_U32,   offsetof(param_mem_t, adc_boards),   1, 1, 1, 2 },
 };
 const size_t ow_config_count = sizeof ow_config / sizeof ow_config[0];

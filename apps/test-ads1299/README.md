@@ -45,9 +45,19 @@ come from a file in `config/`, passed with `-c <name>`:
 | `adc_input_test_signal` | 1 = internal test signal | 1 |
 | `adc_input_shorted` | 1 = inputs shorted (offset and noise check) | 0 |
 | `adc_single_ended_srb1` | 1 = every channel against SRB1 | 0 |
+| `adc_chained_boards` | 1 or 2 | 1 |
 
 With both `adc_input_*` settings at 0 the channels read the electrodes: `-c electrodes`.
 `-c shorted_inputs` is the noise check.
+
+## Two boards
+
+Two boards joined by the chain cable (J5 of the first to J4 of the second) are read as
+one 16-channel device: `-c two_boards`, or `adc_chained_boards` = 2 in any config file.
+Channels 1 to 8 (`adc1`..`adc8`) are the board the host plugs into, 9 to 16 the second.
+Both boards get the same settings and sample together. `status2` is the second board's
+status word; a missing or unpowered second board shows as `bad` counting up. A frame is
+then 432 bits (216 us at 2 MHz), so stay at 2000 SPS or below with two boards.
 
 ## Build & run
 
