@@ -26,6 +26,7 @@
 #include "i2cdriver.h"
 #include "spidriver.h"
 #include "pruloop.h"
+#include "edgecap.h"
 #include "error.h"
 
 // Globals (pru_io) -----------------------------------------------------------
@@ -99,7 +100,8 @@ int main(void) {
   while ((mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
 
     // Poll for the IEP timer: PRU0 owns the tick
-    while ((CT_IEP0.cmp_status_reg & 0x1) == 0);
+    while ((CT_IEP0.cmp_status_reg & 0x1) == 0)
+      EdgeCapPoll();                              // watch a trigger input, if one is set up
 
     // Pre bookkeeping
     clearTimerFlag();
@@ -142,6 +144,7 @@ int main(void) {
     uint32_t bw = 0;
     while (((int32_t)(mem.s->pru1_seq - n) < 0)
            && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
+      EdgeCapPoll();
       if (++bw > PEER_WAIT_BUDGET) {
         ErrorRaise(ERR_PRU_PEER_TIMEOUT, n);   // peer wedged -> fail-stop both cores
         break;

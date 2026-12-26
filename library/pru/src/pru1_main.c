@@ -23,6 +23,7 @@
 #include "mem_types.h"
 #include "hw_types.h"
 #include "pruloop.h"
+#include "edgecap.h"
 #include "error.h"
 
 // Globals (pru_io) -----------------------------------------------------------
@@ -91,7 +92,8 @@ int main(void) {
     // same flag: the two cores can then never disagree about which tick it is.
     // (This is the clock wait: it ends when RUN drops or a fault is raised.)
     while ((mem.s->pru0_tick == n)
-           && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised);
+           && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised)
+      EdgeCapPoll();                              // watch a trigger input, if one is set up
     if (!(mem.s->arm & ARM_RUN) || mem.s->fault.raised)
       break;
 
@@ -108,6 +110,7 @@ int main(void) {
     uint32_t bw = 0;
     while (((int32_t)(mem.s->pru0_seq - n) < 0)
            && (mem.s->arm & ARM_RUN) && !mem.s->fault.raised) {
+      EdgeCapPoll();
       if (++bw > PEER_WAIT_BUDGET) {
         ErrorRaise(ERR_PRU_PEER_TIMEOUT, n);
         break;
