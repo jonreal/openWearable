@@ -9,7 +9,6 @@ cd apps/test-transformer && make clean && make
 apps/bin/test-transformer -n apps/test-transformer/ow_tiny_tf_net.bin -i apps/test-transformer/ow_tiny_tf_io.bin
 ```
 
-- The model must be the **first one created after a boot** (reboot if another model ran).
 - Model source + compile: `tidl/ow/models/gen_tiny_transformer.py`, `compile_tiny_transformer.py`.
 - Window layout and the stand-in features: `nnloop.c`. Sizes: `TF_T`, `TF_C`, `N_OUT` in `state.h`.
 - Watch it live from a second shell: `python3 tidl/ow/host/ow_io.py 6`.

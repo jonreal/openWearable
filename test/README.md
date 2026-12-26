@@ -17,7 +17,7 @@ be using the board while it runs. No actuators are driven.
 |---|---|
 | `build` | the PRU library and every app in `apps/` build |
 | `c66` | both C66x cores run the default image, answer a ping, and their filter output matches a Python reference |
-| `c7x` | the tiny MLP on the C7x matches its float reference |
+| `c7x` | the tiny MLP on the C7x matches its float reference; a second model replaces it and the first comes back, without a reboot |
 | `rate` | the PRU control loop runs at the rate it is asked for, and the cores stop when the app ends |
 | `faults` | each fault injected by `apps/test-fault` stops the run with the right code and core |
 | `watchdog` | the run stops with fault 8 when the Linux app is paused, and when it is killed the next start reports that fault |

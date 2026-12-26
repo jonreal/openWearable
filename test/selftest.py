@@ -11,7 +11,7 @@ actuators are driven: the apps used are template, test-dsp and test-fault.
 
 Checks:  build   library and every app build
          c66     both C66x cores alive (default image), filter output matches a reference
-         c7x     C7x tiny-MLP inference matches its float reference
+         c7x     C7x tiny-MLP inference matches its float reference; a second model can replace it
          rate    the PRU control loop runs at the rate it is asked for
          faults  every injected fault stops the run with the right report (apps/test-fault)
          chain   template: PRU samples -> C66x envelopes -> C7x model, no samples dropped
@@ -133,7 +133,22 @@ def check_c7x():
                       timeout=120)
     m = re.search(r"max \|abs err\| =([0-9.]+)\s+(PASS|FAIL)", out)
     ok = rc == 0 and m is not None and m.group(2) == "PASS"
-    report("c7x", ok, "tiny MLP, max error %s" % m.group(1) if m else "no result: " + (out + err).strip()[-120:])
+    if not ok:
+        report("c7x", False, "tiny MLP: " + (out + err).strip()[-120:])
+        return
+    # A second, different network in the same boot, then the first again: the firmware
+    # replaces the loaded network when the host stages another.
+    rc2, out2, err2 = sh("python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_mlp32x4_net.bin "
+                         "tidl/ow/models/ow_mlp32x4_io.bin --n-in 32 --n-out 4", timeout=120)
+    m2 = re.search(r"C7x status=0 .*output=\[([-0-9., ]+)\]", out2)
+    y = [float(v) for v in m2.group(1).split(",")] if m2 else []
+    swap = rc2 == 0 and len(y) == 4 and abs(y[2] - 0.7479) < 0.01 and max(abs(y[0]), abs(y[1]), abs(y[3])) < 0.01
+    rc3, out3, err3 = sh("python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_net.bin tidl/ow/models/ow_tiny_io.bin",
+                         timeout=120)
+    m3 = re.search(r"max \|abs err\| =([0-9.]+)\s+(PASS|FAIL)", out3)
+    back = rc3 == 0 and m3 is not None and m3.group(2) == "PASS"
+    report("c7x", swap and back, "tiny MLP, max error %s; swapped to a second model (%s) and back (%s)"
+           % (m.group(1), "ok" if swap else "FAILED: " + (out2 + err2).strip()[-80:], "ok" if back else "FAILED"))
 
 
 def check_rate():

@@ -63,9 +63,11 @@ python3 tidl/ow/host/ow_c7x_infer.py tidl/ow/models/ow_tiny_tf_net.bin tidl/ow/m
         --n-in 256 --n-out 4
 ```
 
-**One model per boot.** The firmware creates the network on the first request after boot and
-keeps it. Repeated inferences on that network need no reboot. To run a different network, reboot
-first; staging a new network without a reboot is ignored.
+**Changing the model needs no reboot.** The firmware creates the network on the first request and
+keeps it for the inferences that follow. When the host stages another network it changes the model
+number in the mailbox (`ow_c7x_infer.py` and the apps do this each time they start); the firmware
+then deletes the network it holds and creates the staged one at the next request. `host/ow_peek.py`
+shows the model number and how many networks have been created since boot.
 
 From an openWearable app, pass the artifacts with `-n <net.bin> -i <io.bin>`; see
 `apps/template` and `apps/test-transformer`. The app's `state.h` sets the model input and output
@@ -91,7 +93,8 @@ OSAL, FreeRTOS kernel, MMALIB, TIDL). The SDK is used as installed; nothing in i
 setup) and replaces the application task with `ow_c7x_tidl_run()`.
 
 **Service loop** (`src/ow_c7x_tidl.c`). After one-time sciclient and UDMA initialisation the
-firmware waits for the mailbox `READY` flag. On the first request it calls `TIDLRT_create`; on
+firmware waits for the mailbox `READY` flag. On the first request, and whenever the model number
+has changed (after `TIDLRT_delete` of the network it holds), it calls `TIDLRT_create`; on
 every request it binds the input and output tensors, calls `TIDLRT_invoke`, writes the output,
 increments the invoke counter and sets `DONE`.
 
@@ -105,6 +108,7 @@ Linux through `/dev/mem`:
 | `0x20` | `STATUS` (TIDL-RT return code) | `0x78` / `0x7C` | input / output element counts |
 | `0x30` / `0x38` | network / IO descriptor length | `0x200` | firmware text log |
 | `0x100000` | network (`net.bin`) | `0x2000000` | IO descriptor (`io.bin`) |
+| `0x1C0` | model number (A72 → C7x; a change loads the staged network) | `0x1C4` | networks created since boot |
 | `0x2100000` | input tensor (float32) | `0x2180000` | output tensor (float32) |
 
 Input and output element counts of `0` select 16 and 8.
@@ -117,7 +121,7 @@ firmware does not need to be updated.
 ## Limits
 - Input and output tensors are float32, up to **1024 elements** each.
 - One input tensor and one output tensor.
-- One network per boot.
+- One network loaded at a time.
 - Changing the C7x firmware requires a reboot.
 
 ## Debugging

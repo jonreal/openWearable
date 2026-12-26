@@ -23,8 +23,7 @@ apps/bin/gesture -r <recording.owlog> -p 1 -n apps/gesture/gesture_net.bin -i ap
 - `-r` replays a recording as the EMG source and ends the run when it has been played
   (`library/common/include/replay.h`). Add `-o <file>` to log the run, `-u <host>` to watch it
   in the web console (`gui/dashboard.py`).
-- `-p` is the C66x core, `-n`/`-i` the compiled model. The C7x firmware takes one model per
-  boot: if another model has been run since the board started, reboot first.
+- `-p` is the C66x core, `-n`/`-i` the compiled model.
 - Settings (`format.c`, `config/default.json`): `c66_block_samples` is the hop between feature
   vectors; `emg_counts_to_units` scales raw counts for the filter and model.
 

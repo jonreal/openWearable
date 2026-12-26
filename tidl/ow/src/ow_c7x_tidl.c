@@ -46,6 +46,10 @@ extern int32_t appSciclientInit(uint32_t self_cpu_id);
 #define OW_MB_INVOKES     (OW_MB_BASE + 0x70)   /* C7x -> A72: cumulative invoke count (loop) */
 #define OW_MB_INLEN       (OW_MB_BASE + 0x78)   /* A72 -> C7x: input  element count (0 = default) */
 #define OW_MB_OUTLEN      (OW_MB_BASE + 0x7C)   /* A72 -> C7x: output element count (0 = default) */
+#define OW_MB_MODEL       (OW_MB_BASE + 0x1C0)  /* A72 -> C7x: model number. The host changes it when it
+                                                 * stages a different net; the staged net then replaces
+                                                 * the loaded one at the next kick                    */
+#define OW_MB_LOADS       (OW_MB_BASE + 0x1C4)  /* C7x -> A72: networks created since boot            */
 #define OW_MB_NET         (OW_MB_BASE + 0x00100000)  /* net.bin (sTIDL_Network_t)           */
 #define OW_MB_IO          (OW_MB_BASE + 0x02000000)  /* io.bin  (sTIDL_IOBufDesc_t)         */
 #define OW_MB_INPUT       (OW_MB_BASE + 0x02100000)  /* input  float32[INLEN]  (512 KB window) */
@@ -257,6 +261,7 @@ int32_t ow_c7x_tidl_run(void)
     uint32_t          netLen, ioLen;
     uint32_t          nIn = OW_N_IN_DEFAULT, nOut = OW_N_OUT_DEFAULT;
     uint32_t          nInvoke = 0;
+    uint32_t          model = 0, loaded = 0, nLoads = 0;
 
     OW_DBG[0] = 0xABCD0001u;                       /* entered run */
     ow_log_str("ow_run_start\n");                   /* logging self-test */
@@ -282,14 +287,24 @@ int32_t ow_c7x_tidl_run(void)
 
     /* 2. Multi-invoke service loop. Per request the A72 stages input (+ net/io, unchanged) and
      *    sets READY; we consume READY, run inference, publish output + set DONE. The network is
-     *    created ONCE on the first kick and reused (load-once / run-many). A different net needs
-     *    a reboot (or a future delete+recreate when NETLEN changes). */
+     *    created on the first kick and reused (load once, run many). When the host changes the
+     *    model number, the loaded network is deleted and the staged one created in its place. */
     for (;;)
     {
         OW_DBG[4] = 0xABCD0002u;                    /* waiting for READY */
         while (RD32(OW_MB_READY) != OW_MB_READY_MAGIC) { /* spin */ }
 
-        /* 3. Create the network instance on the first kick (net/io are staged by then). */
+        /* 3. A new model number: drop the loaded network and give its memory back. */
+        model = RD32(OW_MB_MODEL);
+        if ((handle != NULL) && (model != loaded))
+        {
+            (void)TIDLRT_delete(handle);
+            handle = NULL;
+            ow_heap_off = 0;
+        }
+
+        /* Create the network instance (net/io are staged by now). A failure is reported to
+         * the host and the next kick tries again. */
         if (handle == NULL)
         {
             netLen = RD32(OW_MB_NETLEN);
@@ -308,7 +323,7 @@ int32_t ow_c7x_tidl_run(void)
                 WR32(OW_MB_STATUS, (uint32_t)(-100));
                 WR32(OW_MB_READY, 0);
                 WR32(OW_MB_DONE, OW_MB_DONE_MAGIC);
-                return -100;
+                continue;
             }
             OW_DBG[5] = netLen;
             OW_DBG[6] = 0xABCD0003u;                /* pre-create */
@@ -326,9 +341,13 @@ int32_t ow_c7x_tidl_run(void)
             {
                 WR32(OW_MB_STATUS, (uint32_t)status);
                 WR32(OW_MB_READY, 0);
-                WR32(OW_MB_DONE, OW_MB_DONE_MAGIC); /* report the failure, then stop serving */
-                return status;
+                WR32(OW_MB_DONE, OW_MB_DONE_MAGIC); /* report the failure */
+                handle = NULL;
+                ow_heap_off = 0;
+                continue;
             }
+            loaded = model;
+            WR32(OW_MB_LOADS, ++nLoads);
 
             /* 4. Bind float tensors once (elementType=Float32 == TIDL_SinglePrecFloat=6).
              *    Models are compiled with add_data_convert_ops=3, so the net's own I/O is also

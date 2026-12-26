@@ -22,6 +22,7 @@ BASE   = 0xB8000000
 MAPLEN = 0x02200000           # ~34 MB window
 READY, DONE, STATUS, NETLEN, IOLEN = 0x00, 0x10, 0x20, 0x30, 0x38
 INVOKES = 0x70                # C7x cumulative invoke counter (multi-invoke loop)
+MODEL = 0x1C0                 # A72->C7x model number: a change makes the firmware load the staged net
 INLEN, OUTLEN = 0x78, 0x7C    # A72->C7x per-model I/O element counts (0 = firmware default 16/8)
 DBG = 0x40                    # 10 firmware progress markers (ow_c7x_tidl.c OW_DBG)
 NET, IO, INPUT, OUTPUT = 0x00100000, 0x02000000, 0x02100000, 0x02180000
@@ -75,6 +76,8 @@ def main():
     m[IOLEN:IOLEN + 4] = struct.pack("<I", len(io_))
     m[INLEN:INLEN + 4] = struct.pack("<I", n_in)      # firmware sizes its IO float copies from these
     m[OUTLEN:OUTLEN + 4] = struct.pack("<I", n_out)
+    model = (struct.unpack("<I", m[MODEL:MODEL + 4])[0] + 1) & 0xFFFFFFFF
+    m[MODEL:MODEL + 4] = struct.pack("<I", model)       # this net replaces whatever is loaded
     m[READY:READY + 4] = struct.pack("<I", RDY_MAGIC)     # kick the C7x
     print("staged net=%dB io=%dB n_in=%d n_out=%d input=%s; waiting for C7x..."
           % (len(net), len(io_), n_in, n_out, fmt(x)))
